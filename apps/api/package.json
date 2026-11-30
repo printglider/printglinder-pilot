@@ -1,0 +1,39 @@
+{
+  "name": "@selfprint/api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "swc src -d dist --strip-leading-paths --ignore \"**/*.test.ts\"",
+    "start": "node --enable-source-maps dist/main.js",
+    "dev": "pnpm build && node --env-file-if-exists=.env --enable-source-maps dist/main.js",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "seed:dev": "node --env-file=.env scripts/seed-dev.ts",
+    "db:migrate": "pnpm --filter @selfprint/db exec prisma migrate deploy"
+  },
+  "dependencies": {
+    "@nestjs/common": "12.6.3",
+    "@nestjs/core": "12.6.3",
+    "@nestjs/platform-express": "12.6.3",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "@selfprint/db": "workspace:*",
+    "@selfprint/domain": "workspace:*",
+    "@selfprint/qr-token": "workspace:*",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "@electric-sql/pglite-socket": "0.3.1",
+    "@nestjs/testing": "12.6.3",
+    "@swc/cli": "^0.8.2",
+    "@swc/core": "1.16.22",
+    "@types/express": "^5.0.6",
+    "@types/supertest": "^7.2.1",
+    "supertest": "^7.3.2",
+    "unplugin-swc": "2.0.0"
+  }
+}

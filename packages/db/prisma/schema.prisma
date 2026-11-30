@@ -1,0 +1,453 @@
+// Self Print — data model. Every decision here is explained in docs/decisiones/db.md (D-0xx).
+// Conventions: snake_case in Postgres (@map/@@map), camelCase in TypeScript.
+// Money in integer cents (Int). Rates in basis points (Int). IDs are UUID v7 (time ordered).
+// Every tenant-owned table has tenant_id and is protected by Row Level Security (see migrations/*_rls).
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  // The generated client is TypeScript loaded by Node's type stripping, like the rest of the workspace (D-046).
+  importFileExtension = "ts"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────── enums (values mirror @selfprint/domain; a test checks they stay equal) ─────────────
+
+enum OrderStatus {
+  DRAFT
+  PROCESSING
+  READY
+  REJECTED
+  QUOTED
+  EXPIRED
+  QUEUED
+  PRINTING
+  COMPLETED
+  PARTIAL
+  NEEDS_ATTENTION
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  AUTHORIZED
+  CAPTURED
+  VOIDED
+  FAILED
+  PARTIALLY_REFUNDED
+  REFUNDED
+}
+
+enum PaperSize {
+  LETTER
+  LEGAL
+  TABLOID
+}
+
+enum ColorMode {
+  BW
+  COLOR
+}
+
+enum PrinterVendor {
+  KYOCERA
+  KONICA_MINOLTA
+  OTHER
+}
+
+enum PrinterStatus {
+  ONLINE
+  OFFLINE
+  ERROR
+}
+
+enum PrintJobState {
+  DISPATCHED // sent to the agent, no ack yet
+  RECEIVED
+  DOWNLOADING
+  SUBMITTED
+  PRINTING
+  DONE
+  FAILED
+  UNKNOWN
+  REJECTED
+}
+
+enum ScanStatus {
+  PENDING
+  CLEAN
+  REJECTED
+}
+
+enum TenantStatus {
+  ONBOARDING
+  ACTIVE
+  SUSPENDED
+}
+
+enum MemberRole {
+  OWNER
+  STAFF
+}
+
+enum PaymentProvider {
+  SQUARE
+  STRIPE
+}
+
+// ───────────── platform (no tenant_id, no RLS) ─────────────
+
+model Plan {
+  id               String   @id @default(uuid(7)) @db.Uuid
+  code             String   @unique // "starter", "pro"
+  name             String
+  monthlyFeeCents  Int      @map("monthly_fee_cents")
+  /// Commission per order on the pre-tax subtotal, in basis points (500 = 5 %).
+  feeBps           Int      @map("fee_bps")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  tenants          Tenant[]
+
+  @@map("plans")
+}
+
+/// A person who can log in. Identity is owned by the auth provider (Clerk/Better Auth).
+model User {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  authProviderId String       @unique @map("auth_provider_id")
+  email          String       @unique
+  isPlatformAdmin Boolean     @default(false) @map("is_platform_admin")
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  memberships    Membership[]
+
+  @@map("users")
+}
+
+/// A print-shop business: the tenant and the merchant of record.
+model Tenant {
+  id                 String          @id @default(uuid(7)) @db.Uuid
+  name               String
+  status             TenantStatus    @default(ONBOARDING)
+  planId             String          @map("plan_id") @db.Uuid
+  plan               Plan            @relation(fields: [planId], references: [id])
+  /// Overrides the plan's fee for negotiated deals. Null = use plan.
+  feeBpsOverride     Int?            @map("fee_bps_override")
+  paymentProvider    PaymentProvider @default(SQUARE) @map("payment_provider")
+  /// Merchant id at the provider after OAuth. Tokens live in Secrets Manager, never here.
+  providerMerchantId String?         @unique @map("provider_merchant_id")
+  notificationEmail  String          @map("notification_email")
+  createdAt          DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  memberships Membership[]
+  locations   Location[]
+  agents      EdgeAgent[]
+  printers    Printer[]
+  orders      Order[]
+
+  @@map("tenants")
+}
+
+// ───────────── tenant-owned (tenant_id + RLS) ─────────────
+
+model Membership {
+  id        String     @id @default(uuid(7)) @db.Uuid
+  tenantId  String     @map("tenant_id") @db.Uuid
+  tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userId    String     @map("user_id") @db.Uuid
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      MemberRole
+  createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([tenantId, userId])
+  @@index([userId])
+  @@map("memberships")
+}
+
+/// A physical store. Sales tax depends on its county.
+model Location {
+  id        String      @id @default(uuid(7)) @db.Uuid
+  tenantId  String      @map("tenant_id") @db.Uuid
+  tenant    Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name      String
+  address   String
+  city      String
+  state     String      @db.Char(2)
+  zip       String
+  county    String
+  timezone  String      @default("America/New_York")
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  agents    EdgeAgent[]
+  printers  Printer[]
+
+  @@index([tenantId])
+  @@map("locations")
+}
+
+/// An Edge Connector install (Raspberry Pi / mini PC) inside a location.
+model EdgeAgent {
+  id                   String    @id @default(uuid(7)) @db.Uuid
+  tenantId             String    @map("tenant_id") @db.Uuid
+  tenant               Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  locationId           String    @map("location_id") @db.Uuid
+  location             Location  @relation(fields: [locationId], references: [id])
+  name                 String
+  /// SHA-256 of the agent key. Null until paired.
+  keyHash              String?   @unique @map("key_hash")
+  /// SHA-256 of the one-time pairing code, and when it stops being valid.
+  pairingCodeHash      String?   @unique @map("pairing_code_hash")
+  pairingExpiresAt     DateTime? @map("pairing_expires_at") @db.Timestamptz(3)
+  agentVersion         String?   @map("agent_version")
+  configVersion        Int       @default(1) @map("config_version")
+  lastSeenAt           DateTime? @map("last_seen_at") @db.Timestamptz(3)
+  revokedAt            DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  printers             Printer[]
+  jobs                 PrintJob[]
+
+  @@index([tenantId])
+  @@map("edge_agents")
+}
+
+model Printer {
+  id              String        @id @default(uuid(7)) @db.Uuid
+  tenantId        String        @map("tenant_id") @db.Uuid
+  tenant          Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  locationId      String        @map("location_id") @db.Uuid
+  location        Location      @relation(fields: [locationId], references: [id])
+  agentId         String?       @map("agent_id") @db.Uuid
+  agent           EdgeAgent?    @relation(fields: [agentId], references: [id], onDelete: SetNull)
+  name            String
+  vendor          PrinterVendor
+  model           String?
+  ippUri          String        @map("ipp_uri")
+  enabled         Boolean       @default(true)
+  status          PrinterStatus @default(OFFLINE)
+  statusReasons   String[]      @default([]) @map("status_reasons")
+  statusChangedAt DateTime?     @map("status_changed_at") @db.Timestamptz(3)
+  /// Bumped to invalidate every printed QR of this printer (sticker stolen or replaced).
+  qrVersion       Int           @default(1) @map("qr_version")
+  minimumOrderCents Int         @default(0) @map("minimum_order_cents")
+  maxPages        Int           @default(200) @map("max_pages")
+  maxCopies       Int           @default(50) @map("max_copies")
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  prices          PrinterPrice[]
+  orders          Order[]
+  jobs            PrintJob[]
+
+  @@index([tenantId])
+  @@index([agentId])
+  @@map("printers")
+}
+
+/// One row per (paper size, color) the printer offers. Missing row = not offered.
+model PrinterPrice {
+  id                 String    @id @default(uuid(7)) @db.Uuid
+  tenantId           String    @map("tenant_id") @db.Uuid
+  printerId          String    @map("printer_id") @db.Uuid
+  printer            Printer   @relation(fields: [printerId], references: [id], onDelete: Cascade)
+  paperSize          PaperSize @map("paper_size")
+  colorMode          ColorMode @map("color_mode")
+  perImpressionCents Int       @map("per_impression_cents")
+
+  @@unique([printerId, paperSize, colorMode])
+  @@index([tenantId])
+  @@map("printer_prices")
+}
+
+model Order {
+  id              String      @id @default(uuid(7)) @db.Uuid
+  tenantId        String      @map("tenant_id") @db.Uuid
+  tenant          Tenant      @relation(fields: [tenantId], references: [id])
+  printerId       String      @map("printer_id") @db.Uuid
+  printer         Printer     @relation(fields: [printerId], references: [id])
+  /// Short code shown to the customer and on the printer panel, e.g. "7F3K". Unique per tenant.
+  shortCode       String      @map("short_code")
+  status          OrderStatus @default(DRAFT)
+  /// Optimistic lock: every UPDATE checks and increments it.
+  version         Int         @default(0)
+  /// SHA-256 of the secret in the customer's order link (no customer accounts).
+  accessTokenHash String      @unique @map("access_token_hash")
+  customerEmail   String?     @map("customer_email")
+
+  // print options (null until the customer chooses)
+  paperSize       PaperSize?  @map("paper_size")
+  colorMode       ColorMode?  @map("color_mode")
+  duplex          Boolean?
+  copies          Int?
+
+  // quote snapshot: frozen when QUOTED so later price changes do not alter it
+  impressions            Int?      @map("impressions")
+  unitPriceCents         Int?      @map("unit_price_cents")
+  minimumAdjustmentCents Int?      @map("minimum_adjustment_cents")
+  subtotalCents          Int?      @map("subtotal_cents")
+  taxCents               Int?      @map("tax_cents")
+  totalCents             Int?      @map("total_cents")
+  feeBps                 Int?      @map("fee_bps")
+  platformFeeCents       Int?      @map("platform_fee_cents")
+  quoteExpiresAt         DateTime? @map("quote_expires_at") @db.Timestamptz(3)
+
+  createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  document        Document?
+  payments        Payment[]
+  jobs            PrintJob[]
+  events          OrderEvent[]
+
+  @@unique([tenantId, shortCode])
+  @@index([tenantId, createdAt(sort: Desc)])
+  @@index([printerId, status])
+  @@index([status, quoteExpiresAt])
+  @@map("orders")
+}
+
+/// The uploaded file. One per order in the MVP.
+model Document {
+  id               String     @id @default(uuid(7)) @db.Uuid
+  tenantId         String     @map("tenant_id") @db.Uuid
+  orderId          String     @unique @map("order_id") @db.Uuid
+  order            Order      @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  originalFilename String     @map("original_filename")
+  declaredMimeType String     @map("declared_mime_type")
+  detectedMimeType String?    @map("detected_mime_type")
+  sizeBytes        Int        @map("size_bytes")
+  quarantineKey    String     @map("quarantine_key")
+  cleanKey         String?    @map("clean_key")
+  /// SHA-256 of the sanitized PDF; the agent checks it after download.
+  sha256           String?    @db.Char(64)
+  pageCount        Int?       @map("page_count")
+  scanStatus       ScanStatus @default(PENDING) @map("scan_status")
+  rejectReason     String?    @map("reject_reason")
+  createdAt        DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  processedAt      DateTime?  @map("processed_at") @db.Timestamptz(3)
+
+  @@index([tenantId])
+  @@map("documents")
+}
+
+model Payment {
+  id                String          @id @default(uuid(7)) @db.Uuid
+  tenantId          String          @map("tenant_id") @db.Uuid
+  orderId           String          @map("order_id") @db.Uuid
+  order             Order           @relation(fields: [orderId], references: [id])
+  provider          PaymentProvider
+  providerPaymentId String?         @map("provider_payment_id")
+  status            PaymentStatus   @default(PENDING)
+  version           Int             @default(0)
+  amountCents       Int             @map("amount_cents")
+  platformFeeCents  Int             @map("platform_fee_cents")
+  refundedCents     Int             @default(0) @map("refunded_cents")
+  failureCode       String?         @map("failure_code")
+  authorizedAt      DateTime?       @map("authorized_at") @db.Timestamptz(3)
+  capturedAt        DateTime?       @map("captured_at") @db.Timestamptz(3)
+  voidedAt          DateTime?       @map("voided_at") @db.Timestamptz(3)
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([provider, providerPaymentId])
+  @@index([orderId])
+  @@index([tenantId, createdAt(sort: Desc)])
+  @@map("payments")
+}
+
+/// One attempt to print an order. A reprint decided by staff is a new row (new jobId).
+model PrintJob {
+  id                   String        @id @default(uuid(7)) @db.Uuid
+  tenantId             String        @map("tenant_id") @db.Uuid
+  orderId              String        @map("order_id") @db.Uuid
+  order                Order         @relation(fields: [orderId], references: [id])
+  printerId            String        @map("printer_id") @db.Uuid
+  printer              Printer       @relation(fields: [printerId], references: [id])
+  agentId              String        @map("agent_id") @db.Uuid
+  agent                EdgeAgent     @relation(fields: [agentId], references: [id])
+  attempt              Int
+  state                PrintJobState @default(DISPATCHED)
+  expectedImpressions  Int           @map("expected_impressions")
+  impressionsCompleted Int?          @map("impressions_completed")
+  ippJobId             Int?          @map("ipp_job_id")
+  errorCode            String?       @map("error_code")
+  dispatchedAt         DateTime      @default(now()) @map("dispatched_at") @db.Timestamptz(3)
+  ackedAt              DateTime?     @map("acked_at") @db.Timestamptz(3)
+  finishedAt           DateTime?     @map("finished_at") @db.Timestamptz(3)
+
+  @@unique([orderId, attempt])
+  @@index([agentId, state])
+  @@index([tenantId])
+  @@map("print_jobs")
+}
+
+/// Append-only history of order transitions. Audit trail and support tool.
+model OrderEvent {
+  id         String       @id @default(uuid(7)) @db.Uuid
+  tenantId   String       @map("tenant_id") @db.Uuid
+  orderId    String       @map("order_id") @db.Uuid
+  // No cascade: history is append-only (trigger in the RLS migration), so orders with events cannot be deleted.
+  order      Order        @relation(fields: [orderId], references: [id])
+  fromStatus OrderStatus? @map("from_status")
+  toStatus   OrderStatus  @map("to_status")
+  /// "customer", "system", "agent:<id>", "user:<id>", "square-webhook"
+  actor      String
+  reason     String?
+  data       Json?
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([orderId, createdAt])
+  @@index([tenantId])
+  @@map("order_events")
+}
+
+// ───────────── infrastructure (no RLS: only the API/workers touch them, never per tenant) ─────────────
+
+/// Stored responses for retried requests carrying an Idempotency-Key header.
+model IdempotencyKey {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  /// e.g. "POST /orders/:id/pay"
+  scope          String
+  key            String
+  requestHash    String   @map("request_hash") @db.Char(64)
+  responseStatus Int?     @map("response_status")
+  responseBody   Json?    @map("response_body")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt      DateTime @map("expires_at") @db.Timestamptz(3)
+
+  @@unique([scope, key])
+  @@index([expiresAt])
+  @@map("idempotency_keys")
+}
+
+/// Transactional outbox: written in the same transaction as the business change, published by a worker.
+model OutboxEvent {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  tenantId      String?   @map("tenant_id") @db.Uuid
+  aggregateType String    @map("aggregate_type")
+  aggregateId   String    @map("aggregate_id") @db.Uuid
+  type          String
+  payload       Json
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  publishedAt   DateTime? @map("published_at") @db.Timestamptz(3)
+  attempts      Int       @default(0)
+
+  // The publisher polls "WHERE published_at IS NULL ORDER BY created_at". B-tree indexes include NULLs,
+  // so this composite index serves that query without a hand-written partial index (which Prisma would see as drift).
+  @@index([publishedAt, createdAt])
+  @@map("outbox_events")
+}
+
+/// Inbound webhooks (Square), deduplicated by the provider's event id.
+model WebhookEvent {
+  id              String          @id @default(uuid(7)) @db.Uuid
+  provider        PaymentProvider
+  providerEventId String          @map("provider_event_id")
+  type            String
+  payload         Json
+  receivedAt      DateTime        @default(now()) @map("received_at") @db.Timestamptz(3)
+  processedAt     DateTime?       @map("processed_at") @db.Timestamptz(3)
+
+  @@unique([provider, providerEventId])
+  @@map("webhook_events")
+}

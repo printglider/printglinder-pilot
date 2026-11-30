@@ -1,0 +1,51 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { PGlite } from '@electric-sql/pglite';
+import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
+import { MIGRATIONS_DIR } from '@selfprint/db';
+
+/**
+ * Real Postgres (PGlite, WebAssembly) reachable over TCP, so the API connects with the same
+ * driver it uses in production. No Docker needed for tests.
+ */
+export interface TestDatabase {
+  readonly db: PGlite;
+  readonly appUrl: string;
+  /** Runs seed SQL as superuser, then leaves the database serving as `app_user` (RLS enforced). */
+  seedThenRestrict(sql: string): Promise<void>;
+  stop(): Promise<void>;
+}
+
+const migrationsDir = fileURLToPath(MIGRATIONS_DIR);
+
+export async function startTestDatabase(port: number): Promise<TestDatabase> {
+  const db = new PGlite();
+  for (const dir of readdirSync(migrationsDir).filter((d) => /^\d+_/.test(d)).sort()) {
+    await db.exec(readFileSync(join(migrationsDir, dir, 'migration.sql'), 'utf8'));
+  }
+  await db.exec(`
+    CREATE ROLE app_user NOLOGIN;
+    GRANT USAGE ON SCHEMA public TO app_user;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO app_user;
+  `);
+
+  const server = new PGLiteSocketServer({ db, port, host: '127.0.0.1' });
+  await server.start();
+
+  return {
+    db,
+    appUrl: `postgresql://postgres@127.0.0.1:${port}/postgres`,
+    seedThenRestrict: async (sql: string) => {
+      await db.exec(sql);
+      // PGlite has ONE session shared by every socket connection and it ignores the login role,
+      // so it would serve the API as superuser (which bypasses RLS). Switch the shared session
+      // to the restricted role, the way production connects as a role without BYPASSRLS.
+      await db.exec('SET ROLE app_user');
+    },
+    stop: async () => {
+      await server.stop();
+      await db.close();
+    },
+  };
+}

@@ -1,0 +1,5 @@
+# Store every text file with LF in the repository, whatever the developer's OS (D-059).
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.pdf binary

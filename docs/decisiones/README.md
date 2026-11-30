@@ -1,0 +1,38 @@
+# Registro de decisiones
+
+Cada decisión estructural o funcional del código queda aquí. Sirve para dos cosas:
+
+1. **Control:** si cambia un requisito, buscas el requisito aquí y la entrada te dice qué archivos tocar.
+2. **Aprendizaje:** cada entrada explica la idea de fondo, no solo lo que se hizo.
+
+## Archivos
+
+| Archivo | Cubre |
+|---|---|
+| [proyecto.md](proyecto.md) | Estructura del repo, herramientas, convenciones globales |
+| [domain.md](domain.md) | Paquete `@selfprint/domain`: dinero, estados, precios, comisión, eventos de impresión |
+| [edge-protocol.md](edge-protocol.md) | Contrato API ↔ Edge Connector (WebSocket) |
+| [db.md](db.md) | Modelo de datos, Prisma, RLS, índices |
+| [qr-token.md](qr-token.md) | Firma y verificación del token de los QR |
+| [api.md](api.md) | App NestJS: estructura, roles de base de datos, checkout, tests e2e, cómo arrancar en local |
+
+Cuando nazca un módulo nuevo (`api/orders`, `edge-connector`, `doc-worker`...) se crea su archivo y se añade a esta tabla.
+
+## Plantilla de entrada
+
+```markdown
+### D-000 · Título corto
+- **Qué:** lo que se creó o cambió.
+- **Dónde:** rutas de archivo (y símbolo si aplica).
+- **Por qué:** el problema o requisito que lo motiva.
+- **Objetivo:** lo que se consigue.
+- **Alternativa descartada:** qué otra opción había y por qué no.
+- **Si cambia el requisito:** qué tocar y qué tests romperán.
+- **Concepto:** la idea general detrás, aplicable fuera de este proyecto.
+```
+
+## Reglas
+
+- Numeración global y correlativa (D-001, D-002...), sin importar el archivo.
+- Una entrada nunca se borra. Si se revierte, se marca `Reemplazada por D-xxx`.
+- Lo que depende de una decisión de negocio o del equipo va a "Pendientes", con responsable.

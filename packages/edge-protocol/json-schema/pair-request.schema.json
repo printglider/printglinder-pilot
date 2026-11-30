@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "pairingCode": {
+      "type": "string",
+      "pattern": "^[A-Z0-9]{8}$"
+    },
+    "agentVersion": {
+      "type": "string"
+    },
+    "hostname": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "pairingCode",
+    "agentVersion",
+    "hostname"
+  ],
+  "additionalProperties": false
+}
