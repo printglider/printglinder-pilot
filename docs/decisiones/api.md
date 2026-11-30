@@ -14,12 +14,19 @@ apps/api/
 │   ├── infrastructure/
 │   │   ├── database/                 Prisma + TenantDb (acceso por tienda)
 │   │   └── security/                 keyring del QR
+│   ├── infrastructure/clock/         reloj inyectable (CLOCK)
+│   ├── common/http/zod-body.pipe.ts  validación de bodies con Zod
 │   └── modules/
-│       └── checkout/                 un módulo de negocio = una carpeta
-│           ├── checkout.module.ts
-│           ├── application/          casos de uso + puertos (interfaces)
-│           ├── infrastructure/       adaptadores (implementación con Prisma)
-│           └── http/                 controllers y forma de la respuesta
+│       ├── checkout/                 un módulo de negocio = una carpeta
+│       │   ├── checkout.module.ts
+│       │   ├── application/          casos de uso + puertos (interfaces)
+│       │   ├── infrastructure/       adaptadores (implementación con Prisma)
+│       │   └── http/                 controllers y forma de la respuesta
+│       └── orders/                   crear pedido, ver pedido, presupuestar
+│           ├── application/          CreateOrder, GetOrder, AuthorizeOrderAccess, QuoteOrder,
+│           │                         token de acceso, código corto, puertos (repositorio, impuesto)
+│           ├── infrastructure/       PrismaOrderRepository, PlaceholderTaxResolver
+│           └── http/                 OrdersController, OrderAccessGuard
 ├── test/                             tests end-to-end (HTTP real + Postgres real)
 └── scripts/seed-dev.ts               datos de ejemplo para local
 ```
@@ -158,6 +165,95 @@ apps/api/
   - `prisma.config.ts` solo usa la URL local por defecto fuera de producción; en producción, sin `DATABASE_URL`, falla.
 - **Dónde:** `packages/db/prisma/schema.prisma` (generator), `packages/db/src/client.ts`, `src/index.ts`, `prisma.config.ts`.
 
+## Módulo de pedidos
+
+| Método y ruta | Quién | Qué hace |
+|---|---|---|
+| `POST /q/:token/orders` | Cliente (QR) | Crea un pedido `DRAFT` y devuelve `orderId`, `shortCode` y `accessToken` (una sola vez) |
+| `GET /orders/:id` | Cliente (`Bearer <accessToken>`) | Estado, archivo, opciones y presupuesto |
+| `PUT /orders/:id/options` | Cliente (`Bearer <accessToken>`) | Fija opciones y congela el precio (`QUOTED`); repetible mientras no se pague |
+
+### D-061 · Token de acceso al pedido para clientes sin cuenta
+- **Qué:** al crear el pedido se devuelve **una sola vez** un token de 64 caracteres con tres partes: `orderId` (16 bytes), `tenantId` (16 bytes) y un secreto aleatorio (16 bytes). En la base de datos solo se guarda su SHA-256. Se envía como `Authorization: Bearer <token>`.
+- **Dónde:** `orders/application/order-access-token.ts`, `AuthorizeOrderAccess` en `get-order.use-case.ts`, `orders/http/order-access.guard.ts`.
+- **Por qué:**
+  - el cliente no tiene cuenta (escanea y paga), pero solo quien creó el pedido debe poder verlo y pagarlo;
+  - los ids dentro del token permiten abrir el ámbito RLS de la tienda correcta sin usar el rol de sistema. Igual que con el QR (D-041).
+- **Cómo se valida:**
+  1. se leen los ids del token;
+  2. el `orderId` debe coincidir con el de la URL;
+  3. se busca el hash dentro de esa tienda;
+  4. se compara en tiempo constante.
+
+  Los ids **no se creen** hasta que el hash coincide. Si alguien cambia el `tenantId` del token, no encontrará un hash que coincida.
+- **Respuestas:** sin cabecera → 401 `ORDER_TOKEN_REQUIRED`. Token incorrecto o pedido inexistente → el mismo 404 `ORDER_NOT_FOUND`, para no revelar qué pedidos existen.
+- **Alternativas descartadas:**
+  - **token firmado con HMAC (como el QR):** no se podría revocar sin guardar estado; con el hash en la base de datos basta con borrarlo;
+  - **cuenta o login del cliente:** fricción absurda para imprimir 3 páginas;
+  - **id del pedido en la URL como única protección:** los UUID v7 empiezan por la fecha y no deben tratarse como secretos.
+- **Si cambia el requisito:** para enviar al cliente un enlace de seguimiento por email, se pone el token en el fragmento de la URL (`/o/<id>#<token>`): el fragmento nunca viaja al servidor ni queda en logs.
+- **Concepto:** *bearer token*: quien lo tiene, tiene el acceso. Por eso solo se muestra una vez y se guarda hasheado.
+
+### D-062 · Código corto de 6 caracteres sin ambigüedades
+- **Qué:** 6 caracteres de un alfabeto de 27 que excluye `0 O 1 I L 5 S 8 B`. Es único por tienda (`UNIQUE (tenant_id, short_code)`); si choca, se reintenta hasta 5 veces con otro código.
+- **Dónde:** `orders/application/short-code.ts`, bucle en `CreateOrder`, detección del choque (`P2002`) en `PrismaOrderRepository.create`.
+- **Por qué:** el cliente lo dice en voz alta al empleado y aparece en el panel de la impresora. `8`/`B` o `5`/`S` se confunden.
+- **Objetivo:** identificar el pedido en el mostrador sin errores; unos 387 millones de combinaciones por tienda.
+- **Nota:** el test encontró que la primera versión del alfabeto incluía un `8`, aunque el comentario decía que no. Por eso cada regla tiene su test.
+- **Concepto:** generar a ciegas y dejar que la base de datos detecte el duplicado (*optimistic insert*) es más simple y seguro que consultar "¿existe?" y luego insertar, porque entre las dos operaciones otro proceso podría colarse.
+
+### D-063 · Impuesto provisional y validez del presupuesto
+- **Qué:**
+  - `PlaceholderTaxResolver` aplica el mismo % a todos los condados, leído de `SALES_TAX_BPS`. En desarrollo vale 0 por defecto; **en producción la API no arranca si no se define**;
+  - el presupuesto caduca a los `QUOTE_TTL_MINUTES` minutos (15 por defecto).
+- **Dónde:** `orders/infrastructure/placeholder-tax.resolver.ts`, `orders/application/tax.port.ts`, `config/env.ts`.
+- **Por qué:** la regla real de Florida (tramos + recargo del condado) está pendiente (D-016), pero el flujo no puede esperar. El puerto `TaxPolicyResolver.forCounty()` ya recibe el condado.
+- **Objetivo:** avanzar sin riesgo de salir a producción con 0 % sin darnos cuenta.
+- **Si cambia el requisito:** cuando exista la regla real, se crea `FloridaTaxResolver` y se cambia **una línea** en `orders.module.ts` (`useClass`).
+- **Concepto:** el puerto permite cambiar una implementación provisional por la real sin tocar el caso de uso.
+
+### D-064 · Reloj inyectable
+- **Qué:** `CLOCK` con `now()`. El código de negocio no llama a `new Date()` directamente.
+- **Dónde:** `infrastructure/clock/clock.module.ts`; lo usa `QuoteOrder`.
+- **Por qué:** la caducidad del presupuesto depende de la hora. Sin poder fijarla, el test no puede comprobar `expiresAt` exacto.
+- **Objetivo:** tests deterministas: el test e2e fija la hora en 15:00 y espera 15:15.
+- **Concepto:** el tiempo es una dependencia más, como la base de datos.
+
+### D-065 · El id del pedido lo genera la aplicación (UUID v7)
+- **Qué:** `newId()` en `@selfprint/db` genera un UUID v7 antes del `INSERT`. **Complementa D-029**: Prisma sigue generándolo cuando no se pasa uno.
+- **Por qué:** el token de acceso contiene el `orderId`, así que hay que conocerlo antes de insertar para guardar su hash en el mismo `INSERT`.
+- **Alternativa descartada:** insertar, leer el id y hacer un `UPDATE` con el hash. Son dos escrituras y hay un instante en que el pedido existe sin protección.
+
+### D-066 · Guardar el presupuesto: bloqueo optimista + historial en la misma transacción
+- **Qué:** `saveQuote` hace `UPDATE ... WHERE id = ? AND version = ? AND status = ?`. Si no afecta a ninguna fila, devuelve `false` y la API responde 409 `CONCURRENT_UPDATE`. En la misma transacción se inserta el evento en `order_events`, con las opciones y el total.
+- **Dónde:** `PrismaOrderRepository.saveQuote`, `QuoteOrder`.
+- **Por qué:** entre leer el pedido y guardar el presupuesto puede llegar otra petición (doble clic, dos pestañas o, más adelante, el pago).
+- **Objetivo:** nunca guardar un presupuesto sobre un pedido que ya cambió, y nunca tener un cambio de estado sin su evento.
+- **Además:** la comisión (`fee_bps`, `platform_fee_cents`) se congela con el presupuesto, pero **no se devuelve al cliente**. El contrato de respuesta (`OrderResponse`) no la incluye.
+- **Concepto:** *optimistic concurrency* (D-032) aplicado. Un test unitario con un repositorio falso comprueba el caso del conflicto sin base de datos.
+
+### D-067 · Validación de entrada y convención de códigos HTTP
+- **Qué:** `ZodBody` valida los bodies con `z.strictObject`, así que un campo de más también se rechaza. Convención de status:
+
+  | Status | Cuándo | Ejemplo de `code` |
+  |---|---|---|
+  | 400 | Petición mal formada | `VALIDATION_FAILED` |
+  | 401 | Falta la credencial | `ORDER_TOKEN_REQUIRED` |
+  | 404 | No existe o no tienes acceso (indistinguible) | `ORDER_NOT_FOUND`, `QR_INVALID` |
+  | 409 | Estado incompatible o conflicto de concurrencia | `INVALID_ORDER_TRANSITION`, `CONCURRENT_UPDATE`, `PRINTER_NOT_ACCEPTING_ORDERS` |
+  | 422 | Bien formada, pero viola una regla de negocio | `PRICE_NOT_CONFIGURED`, `INVALID_PRINT_OPTIONS` |
+
+- **Dónde:** `common/http/zod-body.pipe.ts`, `orders/http/orders.controller.ts`, `common/http/domain-error.filter.ts`.
+- **Por qué:** el frontend necesita distinguir "corrige el formulario" (400, 422) de "recarga, algo cambió" (409).
+- **Alternativa descartada:** `class-validator` con DTOs decorados. Es la opción típica de Nest, pero duplicaría la validación que ya hacemos con Zod en otros sitios.
+- **Concepto:** que el campo `price: 0` en el body dé 400 evita el error clásico de aceptar campos que el cliente no debería poder enviar (*mass assignment*).
+
+### D-068 · Utilidades de test compartidas
+- **Qué:**
+  - `test/support/test-app.ts` (`createTestApp`) arranca el `AppModule` real con configuración de test, reloj opcional y firma de QR;
+  - `asSuperuser()` ejecuta SQL saltándose RLS a mitad de un test, por ejemplo para simular el worker de documentos, que aún no existe.
+- **Objetivo:** que cada nuevo test e2e sea corto y que todos prueben la misma aplicación que producción.
+
 ## Cómo trabajar en local
 
 ```powershell
@@ -179,3 +275,7 @@ pnpm --filter @selfprint/api dev
 | Logs estructurados (pino) con request id, para CloudWatch | Tech lead | `main.ts` |
 | `SystemDb` (conexión `BYPASSRLS`) para webhooks y conectores | Tech lead | `infrastructure/database` |
 | Node 22 o 24 en la imagen de producción (en 24 el *type stripping* es estable) | Architect | Dockerfile |
+| Dónde guarda el frontend el `accessToken` del pedido (memoria, `sessionStorage` o fragmento de URL) y qué pasa si el cliente cierra la pestaña | Vibe coder + Tech lead | `apps/web` (D-061) |
+| Job que pasa a `EXPIRED` los presupuestos vencidos (con pg-boss, bloque de outbox) | Tech lead | `orders` + worker |
+| Limpiar pedidos `DRAFT` abandonados (nunca subieron archivo) | Tech lead | Worker |
+| Regla fiscal real de Florida → sustituir `PlaceholderTaxResolver` | Tech lead + contador | `orders.module.ts` (D-063) |

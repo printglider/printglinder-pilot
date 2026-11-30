@@ -14,6 +14,8 @@ export interface TestDatabase {
   readonly appUrl: string;
   /** Runs seed SQL as superuser, then leaves the database serving as `app_user` (RLS enforced). */
   seedThenRestrict(sql: string): Promise<void>;
+  /** Runs SQL as superuser mid-test (e.g. simulate the doc-worker), then restores `app_user`. */
+  asSuperuser<T>(fn: (db: PGlite) => Promise<T>): Promise<T>;
   stop(): Promise<void>;
 }
 
@@ -42,6 +44,14 @@ export async function startTestDatabase(port: number): Promise<TestDatabase> {
       // so it would serve the API as superuser (which bypasses RLS). Switch the shared session
       // to the restricted role, the way production connects as a role without BYPASSRLS.
       await db.exec('SET ROLE app_user');
+    },
+    asSuperuser: async (fn) => {
+      await db.exec('RESET ROLE');
+      try {
+        return await fn(db);
+      } finally {
+        await db.exec('SET ROLE app_user');
+      }
     },
     stop: async () => {
       await server.stop();

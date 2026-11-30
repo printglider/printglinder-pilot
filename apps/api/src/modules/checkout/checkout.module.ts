@@ -11,5 +11,6 @@ import { PrismaPrinterCatalog } from './infrastructure/prisma-printer-catalog.js
     // Bind the port to its Prisma adapter. A test can swap it with an in-memory fake.
     { provide: PRINTER_CATALOG, useClass: PrismaPrinterCatalog },
   ],
+  exports: [GetCheckoutPrinter],
 })
 export class CheckoutModule {}

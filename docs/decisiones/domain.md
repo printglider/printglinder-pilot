@@ -140,6 +140,13 @@ Reglas de negocio puras: sin base de datos, sin HTTP, sin Square. La api, el che
 - **Si cambia el requisito:** si se decide que `job.rejected` cancele y anule automáticamente, cambia el caso `REJECTED` en `targetFor` a `CANCELLED` y añade `CANCELLED` como salida de `QUEUED` (ya existe).
 - **Concepto:** *idempotent consumer*. Quien consume una cola con entrega at-least-once debe poder recibir el mismo mensaje N veces con el mismo efecto que una.
 
+### D-060 · Re-presupuestar: `QUOTED → QUOTED`
+- **Qué:** se permite la transición de `QUOTED` a sí mismo. Se mantiene `QUOTED → READY` para descartar un presupuesto sin crear otro. **Amplía D-010.**
+- **Dónde:** `src/orders/order-status.ts`; lo usa `QuoteOrder` en la API.
+- **Por qué:** el cliente cambia de blanco y negro a color tras ver el precio. Pasar por `READY` dejaría dos eventos de historial por un solo clic.
+- **Objetivo:** un cambio de opciones = una transición = un evento en `order_events`.
+- **Si cambia el requisito:** si se quiere limitar el número de re-presupuestos, se controla en el caso de uso, no en la tabla.
+
 ## Pendientes
 
 | Tema | Quién decide | Dónde impacta |

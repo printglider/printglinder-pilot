@@ -4,7 +4,8 @@ import { z } from 'zod';
  * Every environment variable the API reads, validated once at startup.
  * A missing or malformed value stops the process before it accepts traffic.
  */
-const EnvSchema = z.object({
+const EnvSchema = z
+  .object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(3000),
   /** Connection as the application role (no BYPASSRLS): tenant isolation applies. */
@@ -21,7 +22,18 @@ const EnvSchema = z.object({
       return z.NEVER;
     }
   }),
-});
+    /** TEMPORARY flat sales tax in basis points (700 = 7 %). See D-063. */
+    SALES_TAX_BPS: z.coerce.number().int().min(0).max(10_000).optional(),
+    /** How long a price stays valid before the customer must pay. */
+    QUOTE_TTL_MINUTES: z.coerce.number().int().min(1).max(120).default(15),
+  })
+  .superRefine((env, ctx) => {
+    // In production the tax rate must be set on purpose, never defaulted to 0.
+    if (env.NODE_ENV === 'production' && env.SALES_TAX_BPS === undefined) {
+      ctx.addIssue({ code: 'custom', path: ['SALES_TAX_BPS'], message: 'required in production' });
+    }
+  })
+  .transform((env) => ({ ...env, SALES_TAX_BPS: env.SALES_TAX_BPS ?? 0 }));
 
 export type Env = z.infer<typeof EnvSchema>;
 

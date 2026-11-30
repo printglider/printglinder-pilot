@@ -19,6 +19,12 @@ describe('order lifecycle', () => {
     expect(canTransitionOrder('NEEDS_ATTENTION', 'QUEUED')).toBe(true); // staff decision only
   });
 
+  it('allows re-quoting, but never quoting before the file is ready', () => {
+    expect(canTransitionOrder('QUOTED', 'QUOTED')).toBe(true);
+    expect(canTransitionOrder('PROCESSING', 'QUOTED')).toBe(false);
+    expect(canTransitionOrder('DRAFT', 'QUOTED')).toBe(false);
+  });
+
   it('cannot cancel once the printer took the job', () => {
     expect(canTransitionOrder('PRINTING', 'CANCELLED')).toBe(false);
   });

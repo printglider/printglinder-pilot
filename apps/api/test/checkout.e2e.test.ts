@@ -1,13 +1,6 @@
-import 'reflect-metadata';
-import { randomBytes } from 'node:crypto';
-import type { INestApplication } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
-import { createKeyring, signQrToken } from '@selfprint/qr-token';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { AppModule } from '../src/app.module.js';
-import { configureApp } from '../src/bootstrap.js';
-import { ENV, loadEnv } from '../src/config/env.js';
+import { createTestApp, type TestApp } from './support/test-app.js';
 import { startTestDatabase, type TestDatabase } from './support/test-database.js';
 
 const PLAN = '01930000-0000-7000-8000-000000000001';
@@ -17,13 +10,9 @@ const PRINTER_A = '01930000-0000-7000-8000-0000000000a1';
 const PRINTER_B = '01930000-0000-7000-8000-0000000000b1';
 const PRINTER_A_OFF = '01930000-0000-7000-8000-0000000000a2';
 
-const key = randomBytes(32).toString('base64');
-const keyring = createKeyring(1, { 1: key });
-const qr = (printerId: string, tenantId: string, qrVersion = 1) => signQrToken({ printerId, tenantId, qrVersion }, keyring);
-
 describe('GET /q/:token (checkout entry point)', () => {
   let database: TestDatabase;
-  let app: INestApplication;
+  let t: TestApp;
 
   beforeAll(async () => {
     database = await startTestDatabase(55_432);
@@ -44,29 +33,18 @@ describe('GET /q/:token (checkout entry point)', () => {
         ('01930000-0000-7000-8000-0000000c0001', '${SHOP_A}', '${PRINTER_A}', 'LETTER', 'BW', 15),
         ('01930000-0000-7000-8000-0000000c0002', '${SHOP_A}', '${PRINTER_A}', 'LETTER', 'COLOR', 75);
     `);
-
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
-      .overrideProvider(ENV)
-      .useValue(
-        loadEnv({
-          NODE_ENV: 'test',
-          DATABASE_URL: database.appUrl,
-          DB_POOL_SIZE: '1', // PGlite serves one connection at a time
-          QR_KEYRING: JSON.stringify({ currentKid: 1, keys: { 1: key } }),
-        }),
-      )
-      .compile();
-    app = configureApp(moduleRef.createNestApplication());
-    await app.init();
+    t = await createTestApp(database);
   });
 
   afterAll(async () => {
-    await app?.close();
+    await t?.app.close();
     await database?.stop();
   });
 
+  const http = () => request(t.app.getHttpServer());
+
   it('returns the printer, shop and prices for a valid QR', async () => {
-    const res = await request(app.getHttpServer()).get(`/q/${qr(PRINTER_A, SHOP_A, 2)}`).expect(200);
+    const res = await http().get(`/q/${t.qr(PRINTER_A, SHOP_A, 2)}`).expect(200);
     expect(res.headers['cache-control']).toBe('no-store');
     expect(res.body).toEqual({
       printer: { id: PRINTER_A, name: 'Front desk', status: 'ONLINE', acceptingOrders: true },
@@ -83,29 +61,29 @@ describe('GET /q/:token (checkout entry point)', () => {
   });
 
   it('rejects a tampered token', async () => {
-    const token = qr(PRINTER_A, SHOP_A, 2);
+    const token = t.qr(PRINTER_A, SHOP_A, 2);
     const tampered = token.slice(0, -2) + (token.endsWith('AA') ? 'BB' : 'AA');
-    const res = await request(app.getHttpServer()).get(`/q/${tampered}`).expect(404);
+    const res = await http().get(`/q/${tampered}`).expect(404);
     expect(res.body.code).toBe('QR_INVALID');
   });
 
   it('rejects an old sticker after the QR version was bumped', async () => {
-    const res = await request(app.getHttpServer()).get(`/q/${qr(PRINTER_A, SHOP_A, 1)}`).expect(404);
+    const res = await http().get(`/q/${t.qr(PRINTER_A, SHOP_A, 1)}`).expect(404);
     expect(res.body.code).toBe('QR_REVOKED');
   });
 
   it('hides disabled printers', async () => {
-    const res = await request(app.getHttpServer()).get(`/q/${qr(PRINTER_A_OFF, SHOP_A)}`).expect(404);
+    const res = await http().get(`/q/${t.qr(PRINTER_A_OFF, SHOP_A)}`).expect(404);
     expect(res.body.code).toBe('PRINTER_UNAVAILABLE');
   });
 
   it('RLS: a token scoped to shop A cannot read shop B printer', async () => {
     // Signed with our own key, so only the database (RLS) stands between shop A and shop B here.
-    const res = await request(app.getHttpServer()).get(`/q/${qr(PRINTER_B, SHOP_A)}`).expect(404);
+    const res = await http().get(`/q/${t.qr(PRINTER_B, SHOP_A)}`).expect(404);
     expect(res.body.code).toBe('QR_INVALID');
   });
 
   it('health check answers without touching the database', async () => {
-    await request(app.getHttpServer()).get('/health').expect(200, { status: 'ok' });
+    await http().get('/health').expect(200, { status: 'ok' });
   });
 });

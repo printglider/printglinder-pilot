@@ -22,8 +22,9 @@ export const ORDER_TRANSITIONS: TransitionTable<OrderStatus> = {
   DRAFT: ['PROCESSING', 'CANCELLED'],
   PROCESSING: ['READY', 'REJECTED'],
   READY: ['QUOTED', 'CANCELLED'],
-  // Back to READY when the customer changes options after seeing the price.
-  QUOTED: ['QUEUED', 'READY', 'EXPIRED', 'CANCELLED'],
+  // QUOTED -> QUOTED: the customer changed options and got a new price (re-quote, D-060).
+  // Back to READY when the quote must be discarded without a new one.
+  QUOTED: ['QUEUED', 'QUOTED', 'READY', 'EXPIRED', 'CANCELLED'],
   // COMPLETED/PARTIAL directly: a fast printer can finish a short job before the agent sees it "processing".
   QUEUED: ['PRINTING', 'COMPLETED', 'PARTIAL', 'NEEDS_ATTENTION', 'CANCELLED'],
   PRINTING: ['COMPLETED', 'PARTIAL', 'NEEDS_ATTENTION'],
