@@ -13,7 +13,8 @@ apps/api/
 │   ├── common/http/                  piezas HTTP transversales (DomainErrorFilter)
 │   ├── infrastructure/
 │   │   ├── database/                 Prisma + TenantDb (acceso por tienda)
-│   │   └── security/                 keyring del QR
+│   │   ├── security/                 keyring del QR
+│   │   └── storage/                  S3 (ObjectStorage de @selfprint/storage), D-080
 │   ├── infrastructure/clock/         reloj inyectable (CLOCK)
 │   ├── common/http/zod-body.pipe.ts  validación de bodies con Zod
 │   └── modules/
@@ -22,13 +23,15 @@ apps/api/
 │       │   ├── application/          casos de uso + puertos (interfaces)
 │       │   ├── infrastructure/       adaptadores (implementación con Prisma)
 │       │   └── http/                 controllers y forma de la respuesta
-│       └── orders/                   crear pedido, ver pedido, presupuestar
+│       └── orders/                   crear pedido, subir archivo, ver pedido, presupuestar
 │           ├── application/          CreateOrder, GetOrder, AuthorizeOrderAccess, QuoteOrder,
-│           │                         token de acceso, código corto, puertos (repositorio, impuesto)
-│           ├── infrastructure/       PrismaOrderRepository, PlaceholderTaxResolver
-│           └── http/                 OrdersController, OrderAccessGuard
+│           │                         RequestDocumentUpload, CompleteDocumentUpload,
+│           │                         token de acceso, código corto, puertos (repositorios, impuesto, almacenamiento)
+│           ├── infrastructure/       PrismaOrderRepository, PrismaDocumentRepository, S3DocumentStorage,
+│           │                         PlaceholderTaxResolver
+│           └── http/                 OrdersController, OrderAccessGuard, OrderPresenter (contrato OrderResponse)
 ├── test/                             tests end-to-end (HTTP real + Postgres real)
-└── scripts/seed-dev.ts               datos de ejemplo para local
+└── scripts/                          seed-dev, init-env, init-storage (solo local)
 ```
 
 ### D-046 · Los paquetes se ejecutan como TypeScript; la API se compila con SWC
@@ -171,6 +174,8 @@ apps/api/
 |---|---|---|
 | `POST /q/:token/orders` | Cliente (QR) | Crea un pedido `DRAFT` y devuelve `orderId`, `shortCode` y `accessToken` (una sola vez) |
 | `GET /orders/:id` | Cliente (`Bearer <accessToken>`) | Estado, archivo, opciones y presupuesto |
+| `POST /orders/:id/document` | Cliente (`Bearer`) | Pide un formulario prefirmado para subir el archivo directamente a S3; repetible mientras el pedido sea `DRAFT` (D-081) |
+| `POST /orders/:id/document/complete` | Cliente (`Bearer`) | Confirma la subida: `DRAFT` → `PROCESSING` y el doc-worker lo recoge. Idempotente (D-081) |
 | `PUT /orders/:id/options` | Cliente (`Bearer <accessToken>`) | Fija opciones y congela el precio (`QUOTED`); repetible mientras no se pague |
 
 ### D-061 · Token de acceso al pedido para clientes sin cuenta
@@ -254,6 +259,72 @@ apps/api/
   - `asSuperuser()` ejecuta SQL saltándose RLS a mitad de un test, por ejemplo para simular el worker de documentos, que aún no existe.
 - **Objetivo:** que cada nuevo test e2e sea corto y que todos prueben la misma aplicación que producción.
 
+### D-081 · Subida en tres pasos: formulario prefirmado, subida directa y confirmación
+- **Qué:**
+  1. `POST /orders/:id/document` con `{ filename, contentType, sizeBytes }`. Valida el tipo y el tamaño (D-082) y guarda la intención en `documents` (`scan_status = PENDING`, `uploaded_at = NULL`). Devuelve `{ url, fields, expiresAt, maxBytes }`;
+  2. el navegador envía un formulario multipart a `url`: primero todos los `fields` y al final el archivo, en el campo `file`. Va **directo a S3**, al bucket de cuarentena;
+  3. `POST /orders/:id/document/complete`. La API comprueba en S3 que el objeto existe y anota su tamaño **real**. Después, en una transacción:
+     - `uploaded_at = now()`;
+     - el pedido pasa de `DRAFT` a `PROCESSING`;
+     - se escribe el evento en `order_events`.
+- **Dónde:**
+  - `orders/application/`: `document-upload.use-cases.ts`, `document.repository.port.ts`, `document-storage.port.ts`;
+  - `orders/infrastructure/`: `prisma-document.repository.ts`, `s3-document-storage.ts`;
+  - `orders/http/orders.controller.ts`;
+  - tests en `test/documents.e2e.test.ts`.
+- **Por qué:**
+  - **URL prefirmada POST y no PUT:** la política firmada fija la **ruta exacta**, el **Content-Type** y el **tamaño máximo**, y S3 rechaza lo que no cumpla. Está comprobado con RustFS (D-073). Una URL PUT no puede limitar el tamaño;
+  - **directo a S3:** el archivo no pasa por Vercel ni por la API (D-070). La API no carga megas en memoria y no hay límites de tamaño de body con los que pelear;
+  - **confirmación explícita:** la API no se fía de que el navegador diga que ha subido el archivo; lo comprueba en S3. Y guarda el tamaño real, no el declarado;
+  - **la ruta la decide el servidor** (`tenants/<t>/orders/<o>/original`, D-080). El nombre que manda el cliente solo se guarda para mostrarlo, sin rutas ni caracteres de control (`cleanFilename`). El test detectó un fallo real con las rutas de Windows (`C:\fakepath\...`).
+- **Reglas:**
+  - pedir otro formulario mientras el pedido es `DRAFT` reemplaza al anterior: el cliente ha cambiado de archivo;
+  - confirmar dos veces no es un error, porque puede ser un reintento en una red móvil mala. La segunda vez también responde 202;
+  - a partir de `PROCESSING`, otro archivo es **otro pedido**, porque `REJECTED` es un estado final (D-009). El checkout vuelve a llamar a `POST /q/:token/orders` con el mismo QR.
+- **Errores:**
+
+  | Código | HTTP | Cuándo |
+  |---|---|---|
+  | `UPLOAD_NOT_REQUESTED` | 409 | Se confirma sin haber pedido formulario |
+  | `UPLOAD_NOT_FOUND` | 409 | S3 no tiene el archivo |
+  | `INVALID_ORDER_TRANSITION` | 409 | El pedido ya no es `DRAFT` |
+  | `UNSUPPORTED_FILE_TYPE`, `FILE_TOO_LARGE` | 422 | Tipo o tamaño no permitidos |
+- **Alternativa descartada:**
+  - **subir a la API (multipart) y que ella suba a S3:** el doble de tráfico y memoria ocupada en la API. Además, en Vercel no se puede;
+  - **eventos de S3 en lugar de la confirmación:** en AWS funcionan, pero en local no, y añaden infraestructura (SQS o EventBridge). Se pueden añadir después **además** de la confirmación, para cubrir el caso de que el navegador se cierre justo después de subir.
+- **Si cambia el requisito:** permitir varios archivos por pedido obligaría a quitar el `UNIQUE (order_id)` de `documents`, cambiar las claves (D-080) y sumar las páginas en el presupuesto.
+- **Concepto:** *presigned POST policy*. El servidor firma **qué** se puede subir, y el almacenamiento lo hace cumplir sin que el servidor vea el archivo.
+
+### D-082 · Qué se puede subir: PDF, JPEG y PNG, hasta 25 MiB
+- **Qué:**
+  - en `@selfprint/domain`: `UPLOAD_CONTENT_TYPES`, `assertUploadAllowed` y la lista de motivos de rechazo `DOCUMENT_REJECT_REASONS`, que usan el worker y el checkout;
+  - el límite se configura con `MAX_UPLOAD_BYTES` (25 MiB por defecto) y es el mismo en la API, en la política de S3 y en el worker.
+- **Dónde:** `packages/domain/src/documents/upload-policy.ts` (con su test), `apps/api/src/config/env.ts` y `DomainErrorFilter` (los dos códigos nuevos devuelven 422).
+- **Por qué:**
+  - son los formatos que recibe una tienda de impresión en el 99 % de los casos;
+  - **no** se aceptan:
+    - SVG, que puede llevar scripts;
+    - documentos de Office (docx, xlsx): habría que convertirlos con LibreOffice, que es pesado y tiene historial de fallos de seguridad;
+    - HEIC: Safari en iPhone convierte las fotos a JPEG si el `<input accept>` no incluye HEIC;
+  - en 25 MiB cabe un PDF escaneado largo. Un archivo mayor, subido desde un móvil con 4G, casi siempre es un error.
+- **Ojo:** el tipo declarado es solo una primera criba. El tipo **real** lo decide el doc-worker por los primeros bytes del archivo (D-084).
+- **Si cambia el requisito:** un tipo nuevo se añade a `UPLOAD_CONTENT_TYPES` (y a su test), y el worker debe saber convertirlo a PDF.
+
+### D-086 · Vistas previas: miniaturas PNG con URL firmada en cada respuesta
+- **Qué:**
+  - el doc-worker guarda en el bucket limpio una PNG de cada una de las primeras `PREVIEW_PAGES` páginas (10 por defecto), con el lado largo a 400 px, y anota cuántas hay en `documents.preview_count`;
+  - cada respuesta que incluye el pedido trae `document.previews: [{ page, url }]`, con URLs firmadas que caducan a los `PREVIEW_URL_TTL_SECONDS` (10 min).
+- **Dónde:** `orders/http/order-presenter.ts` (firma al responder), `S3DocumentStorage.previewUrls`, `apps/doc-worker/src/tools.ts` (`renderPreviews`).
+- **Por qué:**
+  - **miniaturas y no el PDF entero:** en un móvil con 4G son unos KB por página frente a varios megas, y no hay que cargar pdf.js (D-069: checkout ligero);
+  - **del archivo saneado:** se ve exactamente lo que se va a imprimir;
+  - **se firma en cada respuesta:** firmar es un cálculo local (D-078) y no cuesta nada. Si una URL caduca, se arregla con el siguiente `GET`, que el checkout ya hace al consultar el estado;
+  - **el presentador vive en `http/`:** las URLs son un detalle de la respuesta, no del caso de uso. Así `GetOrder`, `QuoteOrder` y `CompleteDocumentUpload` devuelven la misma forma sin repetir código.
+- **Respuesta:** `document` pasa a ser `{ filename, stage, pageCount, rejectReason, previews }`, donde `stage` es `AWAITING_UPLOAD`, `PROCESSING`, `CLEAN` o `REJECTED`.
+- **Si cambia el requisito:**
+  - más páginas de vista previa: subir `PREVIEW_PAGES` en el worker;
+  - ver el documento completo: habría que dar una URL firmada del PDF limpio y que el checkout use pdf.js.
+
 ### D-076 · CORS con orígenes exactos (`CORS_ORIGINS`)
 - **Qué:** `configureApp` activa CORS solo para los orígenes de `CORS_ORIGINS`, una lista separada por comas. Permite los métodos `GET`, `POST`, `PUT` y `DELETE` y las cabeceras `Authorization`, `Content-Type` e `Idempotency-Key`. Nunca envía cookies (`credentials: false`).
 - **Dónde:** `apps/api/src/bootstrap.ts`, `apps/api/src/config/env.ts`. Tests en `config/env.test.ts` y `test/checkout.e2e.test.ts`.
@@ -268,6 +339,12 @@ apps/api/
   - un frontend nuevo o un dominio nuevo de Vercel se añade a `CORS_ORIGINS` en cada entorno;
   - una cabecera nueva enviada desde el navegador se añade a `allowedHeaders`, o el navegador la bloqueará.
 - **Concepto:** CORS no protege la API de servidores ni de `curl`: es el navegador quien lo aplica. Protege a **los usuarios**, impidiendo que una web ajena use su navegador para llamar a nuestra API.
+
+### D-089 · Los archivos e2e de la API se ejecutan uno tras otro
+- **Qué:** `fileParallelism: false` en `apps/api/vitest.config.ts`.
+- **Por qué:** cada archivo e2e arranca su propio Postgres (PGlite, unos cientos de MB). Con tres archivos más el test de la cola del worker a la vez, un portátil con Docker abierto se quedó sin memoria (`RangeError: Array buffer allocation failed`), con solo 2 GB libres de 10.
+- **Coste:** la suite de la API tarda unos segundos más.
+- **Si cambia el requisito:** en CI, con más memoria, se puede volver a activar el paralelismo con `--fileParallelism`.
 
 ## Cómo trabajar en local
 

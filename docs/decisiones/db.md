@@ -165,6 +165,13 @@ El esquema está en `packages/db/prisma/schema.prisma` y las migraciones en `pac
 - **Por qué:** en Florida el recargo de sales tax depende del condado. Los emails y el panel deben mostrar la hora local.
 - **Objetivo:** que la regla fiscal (D-016) tenga el dato que necesita.
 
+### D-088 · `@selfprint/db/testing`: el Postgres de test, compartido
+- **Qué:** `startTestDatabase` (PGlite con las migraciones aplicadas y accesible por TCP) pasa de `apps/api/test/support` a `packages/db/src/testing.ts`, exportado como `@selfprint/db/testing`.
+- **Dónde:** `packages/db/src/testing.ts`, `packages/db/package.json` (`exports`). Lo usan los tests e2e de la API y `apps/doc-worker/src/queue.test.ts`.
+- **Por qué:** el worker también necesita probar su SQL contra un Postgres real (`FOR UPDATE SKIP LOCKED`, el trigger de solo inserción de D-034). Copiar el helper lo desincronizaría.
+- **Regla:** solo se importa desde tests. El código de producción importa `@selfprint/db`.
+- **Lo aprendido:** el trigger de D-034 impide borrar `order_events` también en los tests. Por eso cada test usa pedidos nuevos en lugar de vaciar las tablas.
+
 ## Pendientes
 
 | Tema | Quién decide | Dónde impacta |

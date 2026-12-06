@@ -1,0 +1,22 @@
+{
+  "name": "@selfprint/doc-worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@cantoo/pdf-lib": "2.11.1",
+    "@prisma/client": "7.10.1",
+    "@selfprint/db": "workspace:*",
+    "@selfprint/domain": "workspace:*",
+    "@selfprint/storage": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.1"
+  }
+}

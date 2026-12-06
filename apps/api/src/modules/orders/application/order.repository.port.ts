@@ -3,13 +3,30 @@ import type { OrderStatus, PriceList, PrintLimits, PrintOptions, Quote } from '@
 /** The quote frozen on the order. `sheets` is not stored (informative only, D-012). */
 export type StoredQuote = Omit<Quote, 'sheets'> & { readonly expiresAt: Date };
 
+/**
+ * Where the customer's file is in its life (D-081):
+ * AWAITING_UPLOAD (form issued, not confirmed) -> PROCESSING (doc-worker) -> CLEAN | REJECTED.
+ */
+export type DocumentStage = 'AWAITING_UPLOAD' | 'PROCESSING' | 'CLEAN' | 'REJECTED';
+
+export interface DocumentView {
+  readonly filename: string;
+  readonly stage: DocumentStage;
+  /** Null until CLEAN. */
+  readonly pageCount: number | null;
+  /** One of DOCUMENT_REJECT_REASONS when REJECTED. */
+  readonly rejectReason: string | null;
+  /** Number of preview images written by the doc-worker; 0 until CLEAN. */
+  readonly previewCount: number;
+}
+
 /** Read model returned to the customer. */
 export interface OrderView {
   readonly id: string;
   readonly shortCode: string;
   readonly status: OrderStatus;
   readonly printer: { readonly id: string; readonly name: string };
-  readonly document: { readonly filename: string; readonly pageCount: number | null } | null;
+  readonly document: DocumentView | null;
   readonly options: PrintOptions | null;
   readonly quote: StoredQuote | null;
 }

@@ -24,16 +24,17 @@ Piezas:
 | # | Sentido | Qué | Estado |
 |---|---|---|---|
 | 3 | Checkout → API | `POST /q/:token/orders`. Devuelve `orderId`, `shortCode` y `accessToken` (**una sola vez**). A partir de aquí: `Authorization: Bearer <accessToken>` | Hecho |
-| 4 | Checkout → API | Pide permiso para subir. La API responde con una **URL prefirmada POST** para `quarantine`, que fija el tamaño máximo, el tipo de archivo y la ruta exacta | Por hacer (bloque 2) |
-| 5 | Navegador → S3 | Sube el archivo **directamente**. No pasa ni por Vercel ni por la API | Por hacer (bloque 2) |
-| 6 | Checkout → API | "Subida terminada". La API encola el trabajo `process-document` | Por hacer (bloque 2) |
-| 7 | doc-worker ↔ S3 | Descarga de `quarantine`, detecta el tipo real por los primeros bytes, comprueba límites, **regenera el PDF** (sin JavaScript, adjuntos ni formularios), cuenta las páginas y genera miniaturas. Escribe en `clean`. El pedido pasa a `READY` o `REJECTED` | Por hacer (bloque 2) |
-| 8 | Checkout → API | `GET /orders/:id` cada 1–2 s hasta `READY`. Muestra las miniaturas con URLs prefirmadas de lectura | El endpoint existe; las URLs de miniaturas, por hacer |
+| 4 | Checkout → API | Pide permiso para subir. La API responde con una **URL prefirmada POST** para `quarantine`, que fija el tamaño máximo, el tipo de archivo y la ruta exacta (`POST /orders/:id/document`) | Hecho (D-081) |
+| 5 | Navegador → S3 | Sube el archivo **directamente**. No pasa ni por Vercel ni por la API | Hecho (lo hace el checkout) |
+| 6 | Checkout → API | "Subida terminada" (`POST /orders/:id/document/complete`). La API comprueba en S3 que el archivo existe y el pedido pasa a `PROCESSING`, lo que lo pone en la cola del worker | Hecho (D-081, D-083) |
+| 7 | doc-worker ↔ S3 | Descarga de `quarantine`, detecta el tipo real por los primeros bytes, comprueba límites, **regenera el PDF** (sin JavaScript, adjuntos ni formularios), cuenta las páginas y genera miniaturas. Escribe en `clean`. El pedido pasa a `READY` o `REJECTED` | Hecho (D-084, D-085) |
+| 8 | Checkout → API | `GET /orders/:id` cada 1–2 s hasta `READY` o `REJECTED`. Muestra las miniaturas con las URLs firmadas de `document.previews` | Hecho (D-086) |
 
 Por qué el worker y no el navegador ni la API:
 - **El número de páginas lo decide el worker.** El precio depende de él, y el navegador no es de fiar.
 - **El riesgo es el archivo en sí:** un PDF con scripts, un archivo que finge ser otra cosa, una bomba de descompresión o un exploit contra el lector de PDF. El worker corre aislado, con límites de CPU, memoria y tiempo, y sin más red que S3.
 - **La vista previa es del PDF saneado**, que es exactamente lo que se imprime.
+- **Un archivo rechazado no se reintenta en el mismo pedido.** `REJECTED` es un estado final. El checkout muestra el motivo (`document.rejectReason`) y crea otro pedido con el mismo QR.
 
 ## 3. Precio y pago
 
@@ -89,7 +90,7 @@ Propuesta, no decidida: **pg-boss**, una cola sobre el mismo Postgres.
 ## 8. Orden de construcción
 
 1. **Entorno Docker** para el equipo (D-072): hecho.
-2. Subida de archivos y doc-worker.
+2. **Subida de archivos y doc-worker**: hecho (D-080 a D-088).
 3. Gateway del conector, impresora IPP simulada y fixtures del protocolo.
 4. Pagos (proveedor falso, después Square sandbox) y captura.
 5. Outbox, cola y emails.

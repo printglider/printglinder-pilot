@@ -26,7 +26,7 @@ SaaS de autoservicio de impresión. Piloto en Florida (USA); MVP a mediados de f
 ## 2. Antes de escribir código: lee esto
 
 - **`docs/flujo.md`** describe el flujo completo de un pedido: quién habla con quién, en qué sentido, y qué está hecho y qué no.
-- **`docs/decisiones/`** es la memoria técnica del proyecto. Cada decisión (D-001…D-079+) explica qué, dónde, por qué y **qué tocar si cambia el requisito**.
+- **`docs/decisiones/`** es la memoria técnica del proyecto. Cada decisión (D-001…D-088+) explica qué, dónde, por qué y **qué tocar si cambia el requisito**.
   - Antes de cambiar algo, busca su decisión: `grep -rn "D-0" docs/decisiones` o busca por nombre de archivo.
   - Empieza por `README.md`, que tiene el índice, y luego el archivo del área que vas a tocar.
 - **`packages/edge-protocol/PROTOCOL.md`** describe cómo hablan la API y el conector de la tienda.
@@ -40,14 +40,16 @@ apps/
   checkout/         (por crear) Next.js: lo que ve el cliente. Público, sin cuenta. Vercel.
   admin/            (por crear) Next.js: panel de la plataforma y de las tiendas. Con login. Vercel.
   edge-connector/   (por crear) Go: el programa de la tienda que imprime por IPP (D-002, D-079).
+  doc-worker/       Revisa y sanea los archivos subidos (qpdf, pdf-lib, poppler). Sin compilar: type stripping.
 packages/
   domain/           Reglas de negocio puras: dinero, estados, precios, comisión. Sin I/O.
   db/               Esquema Prisma, migraciones SQL, RLS, cliente y withTenant().
   edge-protocol/    Contrato WebSocket API <-> conector (Zod + JSON Schema para Go).
   qr-token/         Firma y verificación de los QR.
+  storage/          S3: configuración, rutas de los archivos y URLs firmadas (API y worker).
 docs/decisiones/    Registro de decisiones (obligatorio, ver §8).
 docs/flujo.md       Flujo completo de un pedido, paso a paso.
-docker/, docker-compose.yml   Backend local completo: Postgres, S3 (RustFS), API (D-072).
+docker/, docker-compose.yml   Backend local completo: Postgres, S3 (RustFS), API, doc-worker (D-072).
 ```
 
 ## 4. Comandos
@@ -63,7 +65,7 @@ pnpm -r typecheck                              # tipos de todo el monorepo
 **Backend completo en Docker** (lo que necesitas para desarrollar checkout, admin o conector; D-072):
 ```powershell
 node apps/api/scripts/init-env.ts              # una vez: crea apps/api/.env con tu clave QR
-docker compose up -d --build --wait            # Postgres, S3, migraciones + datos de ejemplo, API
+docker compose up -d --build --wait            # Postgres, S3, migraciones + datos de ejemplo, API, doc-worker
 docker compose logs setup                      # muestra la URL del QR de la impresora de ejemplo
 ```
 Después de un `git pull`, repite `docker compose up -d --build --wait`. Para empezar de cero: `docker compose down -v`.
@@ -77,6 +79,8 @@ Después de un `git pull`, repite `docker compose up -d --build --wait`. Para em
 | Postgres | localhost:5432 |
 
 Los puertos son fijos porque CORS solo admite esos orígenes (D-076, D-077).
+
+Los tests que necesitan qpdf y poppler se saltan en Windows. Para ejecutarlos: `docker compose run --rm --no-deps doc-worker pnpm --filter @selfprint/doc-worker test`.
 
 **API en tu máquina** (para desarrollar la propia API): ver "Cómo trabajar en local" en `docs/decisiones/api.md`.
 
@@ -126,7 +130,13 @@ Cada regla tiene su decisión en `docs/decisiones/` con el porqué.
 Aún no están creados. Cuando se creen (el flujo completo, paso a paso, está en `docs/flujo.md`):
 - **Ubicación:** `apps/checkout` y `apps/admin`, dos apps Next.js separadas (D-069).
 - **Tipos de la API:** se compartirán desde `packages/api-contract` (esquemas Zod). Hasta que exista, el contrato es el tipo `*Response` de cada controller (`CheckoutPrinterResponse`, `OrderResponse`).
-- **Subida de archivos:** del navegador **directamente a S3** con la URL prefirmada POST que dé la API, nunca a través de Vercel (D-070). En local, S3 es RustFS en `localhost:9000` (D-073).
+- **Subida de archivos** (D-081, D-082, D-086), siempre del navegador **directamente a S3**, nunca a través de Vercel (D-070):
+  1. `<input type="file" accept="application/pdf,image/jpeg,image/png">`. Con ese `accept`, Safari en iPhone convierte las fotos HEIC a JPEG;
+  2. `POST /orders/:id/document` con `{ filename, contentType, sizeBytes }`. Devuelve `{ url, fields, expiresAt, maxBytes }`;
+  3. `FormData` con **todos** los `fields` primero y el archivo al final, en el campo `file`; `fetch(url, { method: 'POST', body })` **sin** cabecera Authorization. S3 responde 204. Si el archivo pasa de `maxBytes`, S3 lo rechaza: compruébalo antes en el navegador;
+  4. `POST /orders/:id/document/complete` → 202;
+  5. `GET /orders/:id` cada 1–2 s mientras `document.stage` sea `PROCESSING`. Al llegar a `CLEAN`, el pedido está `READY`: muestra `document.previews` (URLs que caducan; cada `GET` trae URLs nuevas) y `document.pageCount`. Si es `REJECTED`, muestra el motivo según `document.rejectReason` (`DOCUMENT_REJECT_REASONS` en `@selfprint/domain`) y, para otro archivo, crea **otro pedido** con el mismo QR;
+  - en local, S3 es RustFS en `localhost:9000` (D-073).
 - **CORS:** la API solo acepta llamadas de navegador desde `localhost:3001` (checkout) y `localhost:3002` (admin) en local (D-076). Si usas otro puerto, el navegador bloqueará las llamadas.
 - **Autenticación:**
   - checkout: el token del pedido va en `Authorization: Bearer <accessToken>`; se recibe **una sola vez** al crear el pedido (D-061). Dónde guardarlo está **pendiente de decidir**;
@@ -141,6 +151,8 @@ Endpoints disponibles hoy:
 | `GET /q/:token` | Página de la impresora: tienda, estado, precios, límites |
 | `POST /q/:token/orders` | Crea el pedido; devuelve `orderId`, `shortCode`, `accessToken` |
 | `GET /orders/:id` | Estado del pedido (Bearer) |
+| `POST /orders/:id/document` | Formulario prefirmado para subir el archivo a S3 (Bearer) |
+| `POST /orders/:id/document/complete` | Confirma la subida; el worker empieza a revisarlo (Bearer) |
 | `PUT /orders/:id/options` | Elige opciones y obtiene el precio congelado (Bearer) |
 
 ## 7. Git

@@ -9,7 +9,9 @@ export type DomainErrorCode =
   | 'INVALID_PAYMENT_TRANSITION'
   | 'INVALID_PRINT_OPTIONS'
   | 'DOCUMENT_TOO_LARGE'
-  | 'PRICE_NOT_CONFIGURED';
+  | 'PRICE_NOT_CONFIGURED'
+  | 'UNSUPPORTED_FILE_TYPE'
+  | 'FILE_TOO_LARGE';
 
 export class DomainError extends Error {
   // Declared as a field (not `constructor(readonly code)`): parameter properties are not

@@ -119,7 +119,7 @@
 - **Concepto:** *docs as code*: las instrucciones del proyecto se versionan, revisan y cambian como el código.
 
 ### D-072 · Todo el backend local con un solo `docker compose up`
-- **Qué:** `docker-compose.yml` levanta cuatro servicios:
+- **Qué:** `docker-compose.yml` levanta estos servicios (el `doc-worker` se añadió en el bloque 2, D-085):
   - `postgres`: con los roles de D-047, igual que antes;
   - `s3`: almacenamiento compatible con S3 (D-073);
   - `setup`: trabajo de una sola vez. Aplica las migraciones como `owner`, crea los buckets (D-074) y carga el seed (D-057). Es idempotente y se ejecuta en cada `up`;
@@ -175,6 +175,7 @@
 - **Concepto:** *cuarentena*. Lo que llega de fuera se guarda aparte hasta revisarlo, como en un aeropuerto.
 
 ### D-075 · Imagen Docker de la API para desarrollo
+- **Estado:** ampliada por D-087 (ahora es la imagen común `docker/backend.Dockerfile`).
 - **Qué:** `apps/api/Dockerfile`:
   - parte de `node:22.23.1-bookworm-slim`;
   - instala las dependencias en una capa propia, que se reutiliza mientras no cambie ningún `package.json` ni el lockfile;
@@ -190,6 +191,18 @@
 - **Alternativa descartada:** ejecutar la API desde el código del host montado como volumen. Mezcla `node_modules` de Windows y Linux, que no son compatibles.
 - **Si cambia el requisito:** la imagen de **producción** (sin dependencias de desarrollo, con usuario sin privilegios) queda para el architect; ver Pendientes.
 - **Concepto:** *capas de Docker*. Cada instrucción es una capa en caché; lo que cambia poco va arriba para no reinstalar dependencias cada vez que tocas una línea de código.
+
+### D-087 · Una sola imagen para la API y el worker, con caché de pnpm
+- **Qué:**
+  - `apps/api/Dockerfile` pasa a `docker/backend.Dockerfile`. Construye la imagen `selfprint-backend:dev` con la API compilada, el worker, qpdf y poppler;
+  - cada servicio (`setup`, `api`, `doc-worker`) es un contenedor distinto, con sus propios límites y redes;
+  - `pnpm install` usa una caché de BuildKit (`--mount=type=cache`).
+- **Dónde:** `docker/backend.Dockerfile`, `docker-compose.yml`.
+- **Por qué:**
+  - el aislamiento lo dan los **contenedores** (D-085), no las imágenes. Una sola imagen se construye una vez en lugar de dos;
+  - la primera construcción tardó 13 minutos, casi todo descargando dependencias. Con la caché, añadir una dependencia solo descarga esa.
+- **Coste:** la imagen de la API lleva qpdf y poppler aunque no los use. En desarrollo no importa; las imágenes de producción, separadas y mínimas, quedan para el architect (Pendientes).
+- **Si cambia el requisito:** separar las imágenes es dividir el Dockerfile en dos *stages* finales (`FROM base AS api`, `FROM base AS worker`).
 
 ### D-077 · Puertos locales fijos; el QR apunta al checkout
 - **Qué:**
@@ -211,11 +224,24 @@
 - **Objetivo:** que el checkout del vibe coder funcione contra la API sin tocar configuración.
 - **Si cambia el requisito:** cambiar un puerto obliga a cambiar `CORS_ORIGINS` y `CHECKOUT_BASE_URL` en `docker-compose.yml` y en `.env.example`.
 
+### D-080 · Paquete `@selfprint/storage`: configuración de S3, claves y firmas en un solo sitio
+- **Qué:** el paquete contiene tres piezas:
+  - `storageConfigFromEnv`: valida las variables `S3_*`. En AWS basta con la región y los buckets: las credenciales salen del rol IAM;
+  - `originalKey`, `cleanPdfKey` y `previewKey`: las rutas dentro de los buckets. Siempre empiezan por `tenants/<tenantId>/orders/<orderId>/` y **solo** contienen UUIDs, nunca el nombre del archivo del cliente;
+  - `ObjectStorage`: un cliente interno para las llamadas reales y otro que **solo firma** con la dirección pública (D-078). Incluye el formulario de subida POST, las URLs de descarga, el tamaño, la descarga y la subida.
+- **Dónde:** `packages/storage/`. Lo usan `apps/api` (`infrastructure/storage`, `S3DocumentStorage`) y `apps/doc-worker`.
+- **Por qué:**
+  - la API escribe unas claves y el worker otras, y las dos partes tienen que coincidir;
+  - la trampa del host de D-078 se resuelve una vez y no en cada app;
+  - el tenant al principio de la ruta permite borrar o auditar una tienda entera, y deja claro de quién es cada archivo.
+- **Seguridad:** las claves rechazan cualquier id que no sea un UUID, así que no hay trucos del tipo `../` que lleguen a S3. Hay un test que lo comprueba.
+- **Si cambia el requisito:** cambiar la estructura de rutas obliga a migrar los objetos que ya existen, aunque caducan solos en 1 a 7 días (D-074).
+
 ### D-078 · Dos direcciones para S3: interna y pública
 - **Qué:** la API recibe dos variables:
   - `S3_ENDPOINT` (`http://s3:9000`): la usa para hablar con S3 desde dentro de Docker;
   - `S3_PUBLIC_ENDPOINT` (`http://localhost:9000`): la usa para **firmar** las URLs que abrirá el navegador o el conector.
-- **Dónde:** `docker-compose.yml` (bloque `x-s3-dev`). El adaptador de S3 que las use llega en el bloque 2.
+- **Dónde:** `docker-compose.yml` (bloque `x-s3-dev`) y `packages/storage/src/s3.ts` (`ObjectStorage`, D-080).
 - **Por qué:**
   - una URL prefirmada incluye el host en la firma. Si se firma para `s3:9000` y el navegador la abre como `localhost:9000`, S3 responde **403**. Se comprobó con RustFS;
   - dentro de Docker, el nombre `s3` existe y `localhost` es el propio contenedor. En tu máquina es al revés.
@@ -237,5 +263,5 @@
 ## Pendientes
 - **Confirmar D-070 con el architect** (Architect): topología de despliegue, región `us-east-1` y entornos `staging`/`prod`.
 - **Contratar Vercel Pro** (Tech lead): necesario para uso comercial; revisar precios.
-- **Imagen Docker de producción de la API** (Architect): sin dependencias de desarrollo, con usuario sin privilegios, y Node 22 o 24 (D-075).
+- **Imágenes Docker de producción de la API y del worker** (Architect): separadas, sin dependencias de desarrollo, con usuario sin privilegios, y Node 22 o 24 (D-075, D-087).
 - **Lenguaje del conector** (Vibe coder + Tech lead): Go según D-002; confirmar con quien lo va a escribir (D-079).

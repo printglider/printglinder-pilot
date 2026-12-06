@@ -1,3 +1,4 @@
+import { DEFAULT_MAX_UPLOAD_BYTES } from '@selfprint/domain';
 import { z } from 'zod';
 
 /**
@@ -26,6 +27,12 @@ const EnvSchema = z
     SALES_TAX_BPS: z.coerce.number().int().min(0).max(10_000).optional(),
     /** How long a price stays valid before the customer must pay. */
     QUOTE_TTL_MINUTES: z.coerce.number().int().min(1).max(120).default(15),
+    /** Largest file a customer may upload (D-082). S3 enforces it through the signed upload policy. */
+    MAX_UPLOAD_BYTES: z.coerce.number().int().min(1).default(DEFAULT_MAX_UPLOAD_BYTES),
+    /** How long the presigned upload form stays valid. */
+    UPLOAD_URL_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(600),
+    /** How long a preview image URL stays valid; the checkout gets fresh ones on every GET (D-086). */
+    PREVIEW_URL_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(600),
     /**
      * Comma-separated exact origins of the frontends allowed to call the API from a browser (D-076).
      * Empty = no browser origin allowed (fail-closed). Never "*".

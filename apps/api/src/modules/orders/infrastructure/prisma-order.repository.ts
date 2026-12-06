@@ -4,6 +4,7 @@ import { cents, type Cents, type PriceList } from '@selfprint/domain';
 import { TenantDb } from '../../../infrastructure/database/database.module.js';
 import type {
   CreateOrderResult,
+  DocumentStage,
   OrderRepository,
   OrderView,
   QuoteContext,
@@ -11,6 +12,11 @@ import type {
 } from '../application/order.repository.port.js';
 
 const CUSTOMER = 'customer';
+
+function documentStage(d: { scanStatus: 'PENDING' | 'CLEAN' | 'REJECTED'; uploadedAt: Date | null }): DocumentStage {
+  if (d.scanStatus === 'CLEAN' || d.scanStatus === 'REJECTED') return d.scanStatus;
+  return d.uploadedAt ? 'PROCESSING' : 'AWAITING_UPLOAD';
+}
 
 @Injectable()
 export class PrismaOrderRepository implements OrderRepository {
@@ -57,7 +63,9 @@ export class PrismaOrderRepository implements OrderRepository {
         where: { id: orderId },
         include: {
           printer: { select: { id: true, name: true } },
-          document: { select: { originalFilename: true, pageCount: true } },
+          document: {
+            select: { originalFilename: true, pageCount: true, scanStatus: true, rejectReason: true, previewCount: true, uploadedAt: true },
+          },
         },
       });
       if (!o) return null;
@@ -69,7 +77,13 @@ export class PrismaOrderRepository implements OrderRepository {
         shortCode: o.shortCode,
         status: o.status,
         printer: o.printer,
-        document: o.document ? { filename: o.document.originalFilename, pageCount: o.document.pageCount } : null,
+        document: o.document && {
+          filename: o.document.originalFilename,
+          stage: documentStage(o.document),
+          pageCount: o.document.scanStatus === 'CLEAN' ? o.document.pageCount : null,
+          rejectReason: o.document.rejectReason,
+          previewCount: o.document.scanStatus === 'CLEAN' ? (o.document.previewCount ?? 0) : 0,
+        },
         options: hasOptions
           ? { paperSize: o.paperSize!, colorMode: o.colorMode!, duplex: o.duplex!, copies: o.copies! }
           : null,

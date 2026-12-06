@@ -17,9 +17,26 @@ import { ZodBody } from '../../../common/http/zod-body.pipe.js';
 import { CreateOrder } from '../application/create-order.use-case.js';
 import { GetOrder } from '../application/get-order.use-case.js';
 import type { OrderAccessClaims } from '../application/order-access-token.js';
-import type { OrderView } from '../application/order.repository.port.js';
 import { QuoteOrder } from '../application/quote-order.use-case.js';
+import { CompleteDocumentUpload, RequestDocumentUpload } from '../application/document-upload.use-cases.js';
+import { OrderPresenter, type OrderResponse } from './order-presenter.js';
 import { OrderAccess, OrderAccessGuard } from './order-access.guard.js';
+
+const UploadRequestBody = z.strictObject({
+  filename: z.string().min(1).max(1000),
+  // Allowed types and the size limit are business rules, checked by the domain (422).
+  contentType: z.string().min(1).max(200),
+  sizeBytes: z.int().min(1),
+});
+
+/** What the browser needs to upload the file straight to S3 (D-081). */
+interface UploadResponse {
+  /** POST a multipart form here: every entry of `fields` first, then the file as the field "file". */
+  url: string;
+  fields: Record<string, string>;
+  expiresAt: string;
+  maxBytes: number;
+}
 
 const PrintOptionsBody = z.strictObject({
   paperSize: z.enum(PAPER_SIZES),
@@ -29,32 +46,15 @@ const PrintOptionsBody = z.strictObject({
   copies: z.int().min(1).max(999),
 });
 
-/** Public contract of an order for the customer. No fee or internal fields. */
-interface OrderResponse {
-  id: string;
-  shortCode: string;
-  status: string;
-  printer: { id: string; name: string };
-  document: { filename: string; pageCount: number | null } | null;
-  options: { paperSize: string; colorMode: string; duplex: boolean; copies: number } | null;
-  quote: {
-    impressions: number;
-    unitPriceCents: number;
-    printSubtotalCents: number;
-    minimumAdjustmentCents: number;
-    subtotalCents: number;
-    taxCents: number;
-    totalCents: number;
-    expiresAt: string;
-  } | null;
-}
-
 @Controller()
 export class OrdersController {
   constructor(
     private readonly createOrder: CreateOrder,
     private readonly getOrder: GetOrder,
     private readonly quoteOrder: QuoteOrder,
+    private readonly requestUpload: RequestDocumentUpload,
+    private readonly completeUpload: CompleteDocumentUpload,
+    private readonly presenter: OrderPresenter,
   ) {}
 
   /** Starts an order on the printer of the scanned QR. The access token is returned ONCE. */
@@ -76,7 +76,41 @@ export class OrdersController {
   async get(@OrderAccess() access: OrderAccessClaims): Promise<OrderResponse> {
     const order = await this.getOrder.execute(access);
     if (!order) throw new NotFoundException({ code: 'ORDER_NOT_FOUND' });
-    return toResponse(order);
+    return this.presenter.present(access.tenantId, order);
+  }
+
+  /** Step 4 of docs/flujo.md: get a presigned form to upload the file directly to S3. Repeatable while DRAFT. */
+  @Post('orders/:id/document')
+  @HttpCode(201)
+  @UseGuards(OrderAccessGuard)
+  @Header('Cache-Control', 'no-store')
+  async requestDocumentUpload(
+    @OrderAccess() access: OrderAccessClaims,
+    @Body(new ZodBody(UploadRequestBody)) body: z.infer<typeof UploadRequestBody>,
+  ): Promise<UploadResponse> {
+    const result = await this.requestUpload.execute({ ...access, ...body });
+    if (!result.ok) {
+      if (result.reason === 'CONCURRENT_UPDATE') throw new ConflictException({ code: result.reason });
+      throw new NotFoundException({ code: result.reason });
+    }
+    const { url, fields, expiresAt } = result.upload;
+    return { url, fields: { ...fields }, expiresAt: expiresAt.toISOString(), maxBytes: result.maxBytes };
+  }
+
+  /** Step 6: the upload to S3 finished. Starts processing; poll GET /orders/:id until READY or REJECTED. */
+  @Post('orders/:id/document/complete')
+  @HttpCode(202)
+  @UseGuards(OrderAccessGuard)
+  @Header('Cache-Control', 'no-store')
+  async completeDocumentUpload(@OrderAccess() access: OrderAccessClaims): Promise<OrderResponse> {
+    const result = await this.completeUpload.execute(access);
+    if (!result.ok) {
+      if (result.reason === 'ORDER_NOT_FOUND') throw new NotFoundException({ code: result.reason });
+      throw new ConflictException({ code: result.reason });
+    }
+    const order = await this.getOrder.execute(access);
+    if (!order) throw new NotFoundException({ code: 'ORDER_NOT_FOUND' });
+    return this.presenter.present(access.tenantId, order);
   }
 
   /** Sets the print options and returns the frozen price. Can be repeated while not paid (re-quote). */
@@ -92,27 +126,7 @@ export class OrdersController {
       if (result.reason === 'CONCURRENT_UPDATE') throw new ConflictException({ code: result.reason });
       throw new NotFoundException({ code: result.reason });
     }
-    return toResponse(result.order);
+    return this.presenter.present(access.tenantId, result.order);
   }
 }
 
-function toResponse(o: OrderView): OrderResponse {
-  return {
-    id: o.id,
-    shortCode: o.shortCode,
-    status: o.status,
-    printer: o.printer,
-    document: o.document,
-    options: o.options,
-    quote: o.quote && {
-      impressions: o.quote.impressions,
-      unitPriceCents: o.quote.unitPrice,
-      printSubtotalCents: o.quote.printSubtotal,
-      minimumAdjustmentCents: o.quote.minimumAdjustment,
-      subtotalCents: o.quote.subtotal,
-      taxCents: o.quote.tax,
-      totalCents: o.quote.total,
-      expiresAt: o.quote.expiresAt.toISOString(),
-    },
-  };
-}

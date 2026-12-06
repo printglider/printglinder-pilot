@@ -3,11 +3,13 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
-import { MIGRATIONS_DIR } from '@selfprint/db';
+import { MIGRATIONS_DIR } from './index.ts';
 
 /**
  * Real Postgres (PGlite, WebAssembly) reachable over TCP, so the API connects with the same
  * driver it uses in production. No Docker needed for tests.
+ * Shared by the API and the doc-worker tests: `import { startTestDatabase } from '@selfprint/db/testing'`.
+ * Never import it from production code.
  */
 export interface TestDatabase {
   readonly db: PGlite;

@@ -1,7 +1,7 @@
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestApp, type TestApp } from './support/test-app.js';
-import { startTestDatabase, type TestDatabase } from './support/test-database.js';
+import { startTestDatabase, type TestDatabase } from '@selfprint/db/testing';
 
 const PLAN = '01930000-0000-7000-8000-000000000001';
 const SHOP_A = '01930000-0000-7000-8000-00000000000a';

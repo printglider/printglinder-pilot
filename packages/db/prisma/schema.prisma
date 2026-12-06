@@ -323,10 +323,20 @@ model Document {
   pageCount        Int?       @map("page_count")
   scanStatus       ScanStatus @default(PENDING) @map("scan_status")
   rejectReason     String?    @map("reject_reason")
+  /// PNG previews of the first pages written by the doc-worker (D-086). Null until CLEAN.
+  previewCount     Int?       @map("preview_count")
+  /// Set when the customer confirms the upload. The doc-worker only takes documents with this set (D-083).
+  uploadedAt       DateTime?  @map("uploaded_at") @db.Timestamptz(3)
+  /// Processing attempts so far; after the limit the document is rejected with PROCESSING_FAILED.
+  attempts         Int        @default(0)
+  /// When a worker last took the document. A claim older than the lease is considered abandoned.
+  claimedAt        DateTime?  @map("claimed_at") @db.Timestamptz(3)
   createdAt        DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   processedAt      DateTime?  @map("processed_at") @db.Timestamptz(3)
 
   @@index([tenantId])
+  // The doc-worker polls "scan_status = PENDING AND uploaded_at IS NOT NULL" (D-083).
+  @@index([scanStatus, uploadedAt])
   @@map("documents")
 }
 
