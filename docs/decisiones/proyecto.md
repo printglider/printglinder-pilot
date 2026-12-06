@@ -98,6 +98,25 @@
 - **Si cambia el requisito:** cambiar de región o de proveedor de frontend afecta a la configuración de CORS (`bootstrap.ts`) y a las variables de entorno de cada app, no al código de negocio.
 - **Concepto:** separar *edge/frontend* de *backend*: el frontend vive cerca del usuario y el backend cerca de los datos.
 
+### D-071 · `AGENTS.md` como única fuente de instrucciones; arranque en un comando por paso
+- **Qué:**
+  - `AGENTS.md` en la raíz reúne el contexto, el mapa, los comandos, las reglas, la guía de frontends, git y el registro de decisiones;
+  - `CLAUDE.md` solo lo importa (`@AGENTS.md`);
+  - `pnpm install` genera el cliente de Prisma (`postinstall` en la raíz);
+  - `pnpm --filter @selfprint/api env:init` crea `apps/api/.env` con una clave QR aleatoria, sin sobrescribir nunca uno existente.
+- **Dónde:** `AGENTS.md`, `CLAUDE.md`, `package.json` (raíz), `apps/api/package.json`, `apps/api/scripts/init-env.ts`.
+- **Por qué:**
+  - cada persona del equipo trabaja con su propio agente de IA, que no comparte la memoria ni el contexto de los demás. Las reglas tienen que vivir en el repo;
+  - `AGENTS.md` es el nombre estándar que leen varias herramientas (Codex, Cursor…) y Claude Code lo carga a través de `CLAUDE.md`;
+  - el cliente de Prisma no está en git (D-026): sin `postinstall`, un clon recién hecho no compila.
+- **Objetivo:** que cualquier agente o persona produzca código coherente con lo decidido desde su primera sesión, y que un clon limpio funcione siguiendo §4 de `AGENTS.md`. Verificado clonando el repo en una carpeta temporal: instala, genera, compila y pasa los tests.
+- **Alternativa descartada:**
+  - **mantener dos archivos (`CLAUDE.md` y `AGENTS.md`) con el mismo contenido:** se desincronizan;
+  - **reglas solo en la cabeza o en el chat de cada uno:** se pierden.
+- **Si cambia el requisito:** toda regla nueva o cambiada se edita en `AGENTS.md`, en el mismo PR que el código que la motiva. Si una regla tiene una decisión detrás, `AGENTS.md` la cita (D-xxx) en lugar de repetir el razonamiento.
+- **Nota:** pnpm no ejecuta `postinstall` cuando todo está ya instalado ("Already up to date"). Si alguien borra `src/generated`, debe ejecutar `pnpm --filter @selfprint/db prisma:generate`.
+- **Concepto:** *docs as code*: las instrucciones del proyecto se versionan, revisan y cambian como el código.
+
 ## Pendientes
 - **Confirmar D-070 con el architect** (Architect): topología de despliegue, región `us-east-1` y entornos `staging`/`prod`.
 - **Contratar Vercel Pro** (Tech lead): necesario para uso comercial; revisar precios.

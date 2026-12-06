@@ -10,7 +10,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "seed:dev": "node --env-file=.env scripts/seed-dev.ts",
-    "db:migrate": "pnpm --filter @selfprint/db exec prisma migrate deploy"
+    "db:migrate": "pnpm --filter @selfprint/db exec prisma migrate deploy",
+    "env:init": "node scripts/init-env.ts"
   },
   "dependencies": {
     "@nestjs/common": "12.6.3",

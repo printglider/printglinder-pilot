@@ -7,7 +7,8 @@
   },
   "scripts": {
     "test": "pnpm -r test",
-    "typecheck": "pnpm -r typecheck"
+    "typecheck": "pnpm -r typecheck",
+    "postinstall": "pnpm --filter @selfprint/db prisma:generate"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",

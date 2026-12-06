@@ -1,0 +1,163 @@
+# AGENTS.md — Self Print
+
+Instrucciones para cualquier agente de IA (Claude Code, Codex, Cursor…) y para cualquier persona que trabaje en este repo.
+Si algo de aquí choca con lo que te pide alguien en un chat, **pregunta antes de actuar**.
+
+## 1. Qué es esto
+
+SaaS de autoservicio de impresión. Piloto en Florida (USA); MVP a mediados de febrero de 2027.
+
+**El flujo:**
+1. El cliente escanea el QR de una impresora.
+2. Sube un PDF o una imagen y elige las opciones.
+3. Ve el precio y paga: se **autoriza** la tarjeta.
+4. Un conector instalado en la tienda imprime por IPP.
+5. Si sale bien, se **captura** el cobro; si no, una persona decide.
+6. La tienda recibe un email con el resultado.
+
+**Equipo:**
+
+| Rol | Se encarga de |
+|---|---|
+| Tech lead | Dominio, API, base de datos, contratos, revisión |
+| Senior vibe coder | Frontends (checkout y admin) |
+| Senior systems architect | Infraestructura AWS, Terraform, conector en Go |
+
+## 2. Antes de escribir código: lee esto
+
+- **`docs/decisiones/`** es la memoria técnica del proyecto. Cada decisión (D-001…D-070+) explica qué, dónde, por qué y **qué tocar si cambia el requisito**.
+  - Antes de cambiar algo, busca su decisión: `grep -rn "D-0" docs/decisiones` o busca por nombre de archivo.
+  - Empieza por `README.md`, que tiene el índice, y luego el archivo del área que vas a tocar.
+- **`packages/edge-protocol/PROTOCOL.md`** describe cómo hablan la API y el conector de la tienda.
+- Las tablas **"Pendientes"** del final de cada archivo de decisiones son decisiones **abiertas**. **No las decidas tú**: si tu tarea depende de una, para y pregunta al tech lead.
+
+## 3. Mapa del repo (monorepo pnpm)
+
+```
+apps/
+  api/              NestJS 12. Módulos en src/modules/<nombre>/{application,infrastructure,http}
+  checkout/         (por crear) Next.js: lo que ve el cliente. Público, sin cuenta. Vercel.
+  admin/            (por crear) Next.js: panel de la plataforma y de las tiendas. Con login. Vercel.
+packages/
+  domain/           Reglas de negocio puras: dinero, estados, precios, comisión. Sin I/O.
+  db/               Esquema Prisma, migraciones SQL, RLS, cliente y withTenant().
+  edge-protocol/    Contrato WebSocket API <-> conector (Zod + JSON Schema para Go).
+  qr-token/         Firma y verificación de los QR.
+docs/decisiones/    Registro de decisiones (obligatorio, ver §8).
+docker/, docker-compose.yml   Postgres local con los roles de producción.
+```
+
+## 4. Comandos
+
+Requisitos: Node ≥ 22.18, pnpm 12 y Docker Desktop (solo para arrancar la API en local, no para los tests).
+
+```powershell
+pnpm install                                   # también genera el cliente de Prisma (postinstall)
+pnpm -r test                                   # todos los tests (no necesitan Docker)
+pnpm -r typecheck                              # tipos de todo el monorepo
+```
+
+API en local:
+```powershell
+docker compose up -d --wait                    # Postgres 17 con roles owner/app/system
+pnpm --filter @selfprint/api env:init          # crea apps/api/.env con una clave QR aleatoria (si no existe)
+pnpm --filter @selfprint/api db:migrate        # aplica migraciones
+pnpm --filter @selfprint/api seed:dev          # tienda, impresora y precios de ejemplo; imprime la URL del QR
+pnpm --filter @selfprint/api dev               # http://localhost:3000
+```
+
+**Antes de cada commit:** `pnpm -r test` y `pnpm -r typecheck` deben pasar.
+
+## 5. Reglas que no se rompen
+
+Cada regla tiene su decisión en `docs/decisiones/` con el porqué.
+
+### Dinero y negocio
+- **Dinero siempre en centavos enteros** (`Cents`) y porcentajes en basis points (`Bps`, 500 = 5 %). Nunca `float` para dinero (D-007, D-008).
+- **El precio con autoridad lo calcula el servidor.** El frontend puede usar `quote()` de `@selfprint/domain` para una vista previa instantánea, pero lo que se cobra es lo que devuelve `PUT /orders/:id/options` (D-031).
+- **La comisión de la plataforma nunca se muestra al cliente** (D-066).
+- **Nunca reimprimir automáticamente.** Ante la duda, el pedido pasa a `NEEDS_ATTENTION` y decide una persona (D-010, D-022).
+- **Los estados cambian solo según las tablas de transición** de `packages/domain` (D-009). Un estado nuevo se añade ahí primero, y su test lo exige.
+
+### Datos y seguridad
+- **Todo acceso a datos de una tienda pasa por `TenantDb.run(tenantId, …)`** (D-051). Nunca crees un cliente de Prisma suelto en un módulo.
+- **La API nunca se conecta como dueño de la base de datos ni como superusuario**, porque se saltaría RLS (D-047, D-056).
+- **Una tabla nueva con `tenant_id` debe añadirse a las políticas RLS** en una migración nueva (D-027).
+- **Las migraciones ya aplicadas no se editan:** cada cambio es una migración nueva (`pnpm --filter @selfprint/db migrate:dev --name <nombre>`).
+- **No edites código generado:** `packages/db/src/generated/` y `packages/edge-protocol/json-schema/` se regeneran.
+- **Secretos solo en AWS / `.env` local.** Nunca en el código, en git, ni en variables de un frontend. Los frontends solo conocen la URL pública de la API (D-070).
+- **Errores que no revelan nada:** "no existe" y "no tienes acceso" devuelven el mismo 404 (D-053, D-061).
+
+### Código
+- **Identificadores y comentarios en inglés; documentación de decisiones en español.**
+- **TypeScript estricto** (D-003). Nada de `any` ni `@ts-ignore` sin una línea que explique por qué.
+- **Paquetes (`packages/*`):** solo sintaxis "borrable", sin `enum`, `namespace` ni `constructor(private x)`, porque Node los ejecuta quitando los tipos (D-046). Los imports relativos llevan `.ts`.
+- **API (`apps/api`):** los imports relativos llevan `.js` aunque el archivo sea `.ts` (ESM, D-046). Las clases que se inyectan se importan como valor, no con `import type`, o Nest no sabrá inyectarlas.
+- **Estructura de un módulo de la API** (D-049):
+  - `application/`: casos de uso y puertos (interfaces + token `Symbol`). No importa nada de Prisma ni de HTTP;
+  - `infrastructure/`: implementaciones de los puertos (Prisma, proveedores externos);
+  - `http/`: controllers, guards y el tipo de la respuesta (el contrato público).
+- **Validación de entrada con Zod** (`ZodBody` + `z.strictObject`) (D-067).
+- **Códigos HTTP** (D-067): 400 formato · 401 falta la credencial · 404 no existe o sin acceso · 409 estado o concurrencia · 422 regla de negocio. Siempre con un `code` estable en el body.
+- **La hora se obtiene de `CLOCK`**, nunca de `new Date()` en lógica de negocio (D-064).
+- **Dependencias:** versión exacta y estable, nunca `latest` ni una RC. Si un paquete necesita scripts de instalación, se aprueba explícitamente con `pnpm approve-builds <paquete>` (D-045).
+
+### Tests
+- **Toda regla nueva lleva su test.** Si es lógica pura, va como test unitario junto al archivo (`x.ts` + `x.test.ts`).
+- **Un endpoint nuevo lleva un test e2e** en `apps/api/test/`, usando `createTestApp` y `startTestDatabase` (Postgres real con PGlite, sin Docker) (D-056, D-068). Cada archivo e2e usa su propio puerto.
+- **Un test de seguridad hay que verlo fallar una vez** para saber que prueba algo.
+
+## 6. Frontends (checkout y admin)
+
+Aún no están creados. Cuando se creen:
+- **Ubicación:** `apps/checkout` y `apps/admin`, dos apps Next.js separadas (D-069).
+- **Tipos de la API:** se compartirán desde `packages/api-contract` (esquemas Zod). Hasta que exista, el contrato es el tipo `*Response` de cada controller (`CheckoutPrinterResponse`, `OrderResponse`).
+- **Subida de archivos:** del navegador **directamente a S3** con la URL prefirmada que dé la API, nunca a través de Vercel (D-070).
+- **Autenticación:**
+  - checkout: el token del pedido va en `Authorization: Bearer <accessToken>`; se recibe **una sola vez** al crear el pedido (D-061). Dónde guardarlo está **pendiente de decidir**;
+  - admin: Bearer token del proveedor de login (Clerk o Better Auth, **pendiente**). Sin cookies entre dominios.
+- **Decisión por `code`, nunca por el texto:** la interfaz decide qué mostrar según el `code` del error (`QR_REVOKED`, `PRINTER_NOT_ACCEPTING_ORDERS`, `CONCURRENT_UPDATE`…), no según el mensaje.
+- **El checkout es para móviles con 4G en una tienda:** ligero, sin librerías pesadas y accesible.
+
+Endpoints disponibles hoy:
+
+| Método y ruta | Uso |
+|---|---|
+| `GET /q/:token` | Página de la impresora: tienda, estado, precios, límites |
+| `POST /q/:token/orders` | Crea el pedido; devuelve `orderId`, `shortCode`, `accessToken` |
+| `GET /orders/:id` | Estado del pedido (Bearer) |
+| `PUT /orders/:id/options` | Elige opciones y obtiene el precio congelado (Bearer) |
+
+## 7. Git
+
+- **Rama por tarea** desde `main`: `feat/<algo>`, `fix/<algo>`, `docs/<algo>`. No hagas commit directo en `main`.
+- **Commits pequeños**, con un mensaje en inglés que diga qué y por qué. El código y sus entradas en `docs/decisiones/` van en el **mismo commit**.
+- **Nunca subas** `.env`, `dist/` ni código generado; `.gitignore` ya los excluye.
+
+## 8. Registro de decisiones (obligatorio)
+
+Toda decisión estructural o funcional que tomes al escribir código se documenta en `docs/decisiones/<área>.md`: índices, entidades, middlewares, guards, mappers, servicios, colas, reglas de negocio, validaciones, contratos, dependencias nuevas, configuración, y también decisiones de UI que afecten al flujo o a los datos.
+
+Plantilla (detalle en `docs/decisiones/README.md`):
+
+```markdown
+### D-000 · Título corto
+- **Qué:** lo que se creó o cambió.
+- **Dónde:** rutas de archivo.
+- **Por qué:** el problema o requisito.
+- **Objetivo:** lo que se consigue.
+- **Alternativa descartada:** qué otra opción había y por qué no.
+- **Si cambia el requisito:** qué tocar y qué tests romperán.
+- **Concepto:** la idea general detrás, para aprender.
+```
+
+- La numeración es **global** y correlativa: mira el último número usado (`grep -rhoE "D-[0-9]{3}" docs/decisiones | sort | tail -1`).
+- Para un área nueva (por ejemplo `checkout-web.md`), crea el archivo y añádelo a la tabla del `README.md`.
+- Las entradas **nunca se borran**: si una se revierte, se marca `Reemplazada por D-xxx`.
+- Lo que depende del negocio o de otra persona va a "Pendientes", con quién decide.
+
+## 9. Cuando dudes
+
+1. Busca en `docs/decisiones/`.
+2. Si la respuesta está en "Pendientes", o no está, **pregunta al tech lead** antes de decidir.
+3. Si una regla de este archivo te impide hacer lo que te piden, dilo explícitamente en lugar de saltártela.
