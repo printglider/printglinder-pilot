@@ -1,12 +1,13 @@
 # Proyecto: estructura y herramientas
 
 ### D-001 · Monorepo con pnpm workspaces
-- **Qué:** un solo repositorio con `packages/*` (librerías compartidas) y `apps/*` (api, web, edge-connector, doc-worker cuando existan).
+- **Estado:** confirmada por el tech lead el 2026-12-06. Las apps de frontend también van aquí (D-069).
+- **Qué:** un solo repositorio con `packages/*` (librerías compartidas) y `apps/*` (api, checkout, admin, edge-connector, doc-worker cuando existan).
 - **Dónde:** `package.json`, `pnpm-workspace.yaml`.
 - **Por qué:** api, checkout web y doc-worker comparten las mismas reglas (estados, precios). Con repos separados habría que publicar paquetes y sincronizar versiones.
 - **Objetivo:** un cambio de regla de negocio se hace en un sitio y lo usan todos en el mismo commit.
 - **Alternativa descartada:** un repo por servicio; demasiada fricción para 3 personas. Nx/Turborepo: útiles con más paquetes, se pueden añadir encima sin rehacer nada.
-- **Si cambia el requisito:** si el architect prefiere otra estructura, solo se mueven carpetas; `@selfprint/domain` no depende de la ubicación. **Provisional hasta validarlo con el architect.**
+- **Si cambia el requisito:** si hubiera que separar algo (por ejemplo, un frontend hecho por un proveedor externo sin acceso al backend), los paquetes compartidos se publicarían en un registro privado de npm. `@selfprint/domain` no depende de la ubicación.
 - **Concepto:** *monorepo*. Varias apps en un repo con dependencias internas por nombre (`@selfprint/domain`), sin publicarlas.
 
 ### D-002 · El Edge Connector (Go) vive fuera del workspace de pnpm
@@ -63,5 +64,40 @@
 - **Objetivo:** el mismo archivo, byte a byte, en Windows, macOS, Linux y CI.
 - **Concepto:** normalización de finales de línea.
 
+### D-069 · Checkout y admin: dos apps Next.js dentro del monorepo
+- **Estado:** confirmada por el tech lead el 2026-12-06. Las apps aún no están creadas.
+- **Qué:** `apps/checkout` (cliente, público, sin cuenta) y `apps/admin` (plataforma y tiendas, con login) son dos apps separadas, ambas en este repo. Al crear el checkout, los tipos de respuesta de la API se moverán a un paquete `packages/api-contract` con esquemas Zod, que usarán la API y los frontends.
+- **Por qué:**
+  - **mismo repo:** comparten código real (`quote()` de `@selfprint/domain`, estados de pedido, contratos de la API). Un cambio de API y su pantalla van en el mismo PR y el CI comprueba que todo compila junto;
+  - **dos apps y no una:** públicos, prioridades y seguridad distintos. El checkout debe ser ligero en el móvil y no lleva autenticación; el admin lleva login, tablas y formularios. En dominios distintos (`print.` y `admin.`), las sesiones del admin quedan aisladas de la página pública, y el cliente nunca descarga código del panel.
+- **Objetivo:** reutilizar sin duplicar y aislar sin complicar.
+- **Alternativas descartadas:**
+  - **repos separados para el frontend:** obliga a publicar y versionar paquetes en cada cambio;
+  - **una sola app Next.js con secciones:** mezcla la superficie pública con la autenticada y hace más pesado el checkout.
+- **Si cambia el requisito:** si el frontend lo hiciera un tercero sin acceso al backend, se extraería esa app y se publicarían `domain` y `api-contract` en un registro privado.
+- **Concepto:** separar por **audiencia y superficie de ataque**, no por tecnología.
+
+### D-070 · Despliegue: API en AWS `us-east-1`, frontends en Vercel
+- **Estado:** propuesta, pendiente de confirmar con el equipo (sobre todo con el architect, que se encarga de la infraestructura).
+- **Qué:**
+  - en AWS `us-east-1`: la API, los workers, RDS, S3 y el WebSocket del conector (ECS detrás de un ALB público con TLS);
+  - en Vercel: `apps/checkout` y `apps/admin`, un proyecto por app con su *Root Directory*.
+- **Por qué:**
+  - la región por defecto de Vercel (`iad1`, Washington D.C.) está en `us-east-1`, así que la latencia entre Next.js y la API es mínima. El plan dejaba abierta `us-east-2`; con Vercel, `us-east-1` es la elección lógica;
+  - Vercel da previews por PR, CDN y despliegues sin operar servidores, algo valioso para 3 personas.
+- **Reglas que impone esta topología:**
+  1. **Archivos directos del navegador a S3** con URL prefirmada, nunca a través de Vercel, cuyas funciones tienen un límite de tamaño de petición de unos 4.5 MB;
+  2. **CORS en la API con orígenes exactos:** los dominios de producción, staging y el patrón de previews de **nuestro** proyecto, nunca `*.vercel.app` entero;
+  3. **Autenticación con cabecera `Authorization: Bearer`**, no con cookies entre dominios (problemas con SameSite y bloqueos de los navegadores);
+  4. **Vercel no guarda secretos importantes:** solo la URL pública de la API. La base de datos, Square, S3 y la clave de los QR viven en AWS Secrets Manager;
+  5. **la API es pública y la base de datos privada:** Vercel no puede entrar en la VPC salvo en Enterprise; la base de datos sigue en una subred privada;
+  6. **las previews de Vercel apuntan a la API de staging**, nunca a producción. Hacen falta dos entornos en AWS: `staging` y `prod`;
+  7. **despliegues independientes:** cada proyecto de Vercel ignora los commits que no tocan su app ni los paquetes que usa; la API se despliega con GitHub Actions.
+- **Alternativa descartada:** todo en AWS (Next.js en ECS o Amplify + CloudFront). Una plataforma menos y sin CORS, pero habría que montar a mano previews, cachés y despliegues del frontend. Se puede migrar más adelante sin tocar la API.
+- **Coste a tener en cuenta:** el plan gratuito de Vercel (Hobby) no permite uso comercial; hace falta Pro, que se paga por miembro. Hay que confirmar los precios actuales.
+- **Si cambia el requisito:** cambiar de región o de proveedor de frontend afecta a la configuración de CORS (`bootstrap.ts`) y a las variables de entorno de cada app, no al código de negocio.
+- **Concepto:** separar *edge/frontend* de *backend*: el frontend vive cerca del usuario y el backend cerca de los datos.
+
 ## Pendientes
-- **Validar D-001 con el architect** (Architect): estructura del monorepo y dónde van las apps.
+- **Confirmar D-070 con el architect** (Architect): topología de despliegue, región `us-east-1` y entornos `staging`/`prod`.
+- **Contratar Vercel Pro** (Tech lead): necesario para uso comercial; revisar precios.

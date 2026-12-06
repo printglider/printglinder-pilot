@@ -9,7 +9,7 @@ Cada decisión estructural o funcional del código queda aquí. Sirve para dos c
 
 | Archivo | Cubre |
 |---|---|
-| [proyecto.md](proyecto.md) | Estructura del repo, herramientas, convenciones globales |
+| [proyecto.md](proyecto.md) | Estructura del repo (monorepo, apps de frontend), herramientas, convenciones globales, despliegue |
 | [domain.md](domain.md) | Paquete `@selfprint/domain`: dinero, estados, precios, comisión, eventos de impresión |
 | [edge-protocol.md](edge-protocol.md) | Contrato API ↔ Edge Connector (WebSocket) |
 | [db.md](db.md) | Modelo de datos, Prisma, RLS, índices |
