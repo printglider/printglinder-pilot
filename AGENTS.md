@@ -20,12 +20,13 @@ SaaS de autoservicio de impresión. Piloto en Florida (USA); MVP a mediados de f
 | Rol | Se encarga de |
 |---|---|
 | Tech lead | Dominio, API, base de datos, contratos, revisión |
-| Senior vibe coder | Frontends (checkout y admin) |
-| Senior systems architect | Infraestructura AWS, Terraform, conector en Go |
+| Senior vibe coder | Frontends (checkout y admin) y Edge Connector (D-079) |
+| Senior systems architect | Infraestructura AWS y Terraform |
 
 ## 2. Antes de escribir código: lee esto
 
-- **`docs/decisiones/`** es la memoria técnica del proyecto. Cada decisión (D-001…D-070+) explica qué, dónde, por qué y **qué tocar si cambia el requisito**.
+- **`docs/flujo.md`** describe el flujo completo de un pedido: quién habla con quién, en qué sentido, y qué está hecho y qué no.
+- **`docs/decisiones/`** es la memoria técnica del proyecto. Cada decisión (D-001…D-079+) explica qué, dónde, por qué y **qué tocar si cambia el requisito**.
   - Antes de cambiar algo, busca su decisión: `grep -rn "D-0" docs/decisiones` o busca por nombre de archivo.
   - Empieza por `README.md`, que tiene el índice, y luego el archivo del área que vas a tocar.
 - **`packages/edge-protocol/PROTOCOL.md`** describe cómo hablan la API y el conector de la tienda.
@@ -38,18 +39,20 @@ apps/
   api/              NestJS 12. Módulos en src/modules/<nombre>/{application,infrastructure,http}
   checkout/         (por crear) Next.js: lo que ve el cliente. Público, sin cuenta. Vercel.
   admin/            (por crear) Next.js: panel de la plataforma y de las tiendas. Con login. Vercel.
+  edge-connector/   (por crear) Go: el programa de la tienda que imprime por IPP (D-002, D-079).
 packages/
   domain/           Reglas de negocio puras: dinero, estados, precios, comisión. Sin I/O.
   db/               Esquema Prisma, migraciones SQL, RLS, cliente y withTenant().
   edge-protocol/    Contrato WebSocket API <-> conector (Zod + JSON Schema para Go).
   qr-token/         Firma y verificación de los QR.
 docs/decisiones/    Registro de decisiones (obligatorio, ver §8).
-docker/, docker-compose.yml   Postgres local con los roles de producción.
+docs/flujo.md       Flujo completo de un pedido, paso a paso.
+docker/, docker-compose.yml   Backend local completo: Postgres, S3 (RustFS), API (D-072).
 ```
 
 ## 4. Comandos
 
-Requisitos: Node ≥ 22.18, pnpm 12 y Docker Desktop (solo para arrancar la API en local, no para los tests).
+Requisitos: Node ≥ 22.18, pnpm 12 y Docker Desktop (solo para arrancar el sistema, no para los tests).
 
 ```powershell
 pnpm install                                   # también genera el cliente de Prisma (postinstall)
@@ -57,14 +60,25 @@ pnpm -r test                                   # todos los tests (no necesitan D
 pnpm -r typecheck                              # tipos de todo el monorepo
 ```
 
-API en local:
+**Backend completo en Docker** (lo que necesitas para desarrollar checkout, admin o conector; D-072):
 ```powershell
-docker compose up -d --wait                    # Postgres 17 con roles owner/app/system
-pnpm --filter @selfprint/api env:init          # crea apps/api/.env con una clave QR aleatoria (si no existe)
-pnpm --filter @selfprint/api db:migrate        # aplica migraciones
-pnpm --filter @selfprint/api seed:dev          # tienda, impresora y precios de ejemplo; imprime la URL del QR
-pnpm --filter @selfprint/api dev               # http://localhost:3000
+node apps/api/scripts/init-env.ts              # una vez: crea apps/api/.env con tu clave QR
+docker compose up -d --build --wait            # Postgres, S3, migraciones + datos de ejemplo, API
+docker compose logs setup                      # muestra la URL del QR de la impresora de ejemplo
 ```
+Después de un `git pull`, repite `docker compose up -d --build --wait`. Para empezar de cero: `docker compose down -v`.
+
+| Pieza | URL local |
+|---|---|
+| API | http://localhost:3000 (`/health` para comprobar que vive) |
+| Checkout | http://localhost:3001 (fuera de Docker, `next dev`) |
+| Admin | http://localhost:3002 (fuera de Docker, `next dev`) |
+| S3 (RustFS) | http://localhost:9000 · consola web http://localhost:9001/rustfs/console/ (usuario `selfprint`, clave `selfprint-dev-secret`) |
+| Postgres | localhost:5432 |
+
+Los puertos son fijos porque CORS solo admite esos orígenes (D-076, D-077).
+
+**API en tu máquina** (para desarrollar la propia API): ver "Cómo trabajar en local" en `docs/decisiones/api.md`.
 
 **Antes de cada commit:** `pnpm -r test` y `pnpm -r typecheck` deben pasar.
 
@@ -109,10 +123,11 @@ Cada regla tiene su decisión en `docs/decisiones/` con el porqué.
 
 ## 6. Frontends (checkout y admin)
 
-Aún no están creados. Cuando se creen:
+Aún no están creados. Cuando se creen (el flujo completo, paso a paso, está en `docs/flujo.md`):
 - **Ubicación:** `apps/checkout` y `apps/admin`, dos apps Next.js separadas (D-069).
 - **Tipos de la API:** se compartirán desde `packages/api-contract` (esquemas Zod). Hasta que exista, el contrato es el tipo `*Response` de cada controller (`CheckoutPrinterResponse`, `OrderResponse`).
-- **Subida de archivos:** del navegador **directamente a S3** con la URL prefirmada que dé la API, nunca a través de Vercel (D-070).
+- **Subida de archivos:** del navegador **directamente a S3** con la URL prefirmada POST que dé la API, nunca a través de Vercel (D-070). En local, S3 es RustFS en `localhost:9000` (D-073).
+- **CORS:** la API solo acepta llamadas de navegador desde `localhost:3001` (checkout) y `localhost:3002` (admin) en local (D-076). Si usas otro puerto, el navegador bloqueará las llamadas.
 - **Autenticación:**
   - checkout: el token del pedido va en `Authorization: Bearer <accessToken>`; se recibe **una sola vez** al crear el pedido (D-061). Dónde guardarlo está **pendiente de decidir**;
   - admin: Bearer token del proveedor de login (Clerk o Better Auth, **pendiente**). Sin cookies entre dominios.

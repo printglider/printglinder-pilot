@@ -9,12 +9,14 @@ Cada decisión estructural o funcional del código queda aquí. Sirve para dos c
 
 | Archivo | Cubre |
 |---|---|
-| [proyecto.md](proyecto.md) | Estructura del repo (monorepo, apps de frontend), herramientas, convenciones globales, despliegue |
+| [proyecto.md](proyecto.md) | Estructura del repo (monorepo, apps de frontend), herramientas, convenciones globales, despliegue, entorno Docker local, equipo |
 | [domain.md](domain.md) | Paquete `@selfprint/domain`: dinero, estados, precios, comisión, eventos de impresión |
 | [edge-protocol.md](edge-protocol.md) | Contrato API ↔ Edge Connector (WebSocket) |
 | [db.md](db.md) | Modelo de datos, Prisma, RLS, índices |
 | [qr-token.md](qr-token.md) | Firma y verificación del token de los QR |
 | [api.md](api.md) | App NestJS: estructura, roles de base de datos, checkout, tests e2e, cómo arrancar en local |
+
+El flujo completo de un pedido (quién habla con quién) está en [../flujo.md](../flujo.md).
 
 Cuando nazca un módulo nuevo (`api/orders`, `edge-connector`, `doc-worker`...) se crea su archivo y se añade a esta tabla.
 

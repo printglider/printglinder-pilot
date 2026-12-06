@@ -1,0 +1,105 @@
+# Flujo completo de un pedido
+
+Quién habla con quién, en qué orden y en qué sentido. Es la referencia para el checkout, el admin y el conector.
+Cada paso indica si **ya existe** en el código o **está por hacer**.
+
+Piezas:
+- **Checkout:** web Next.js en Vercel; en local, `localhost:3001`.
+- **Admin:** web Next.js en Vercel; en local, `localhost:3002`.
+- **API:** NestJS en AWS; en local, `localhost:3000`. Incluye el gateway WebSocket del conector.
+- **doc-worker:** proceso aparte que valida y sanea los archivos.
+- **S3:** dos buckets, `quarantine` y `clean`. En local es RustFS en `localhost:9000`.
+- **Proveedor de pago:** Square o Stripe. En local, un proveedor falso dentro de la API.
+- **Conector:** programa instalado en la tienda; habla con la impresora por IPP.
+
+## 1. Escaneo y página de la impresora
+
+| # | Sentido | Qué | Estado |
+|---|---|---|---|
+| 1 | Móvil → Checkout | El QR contiene `https://<checkout>/q/<token>`. No apunta a la API | Hecho (el seed imprime la URL) |
+| 2 | Checkout → API | `GET /q/:token`. La API comprueba la firma del QR **sin tocar la base de datos**; después lee la tienda, la impresora, los precios y los límites | Hecho |
+
+## 2. Pedido y archivo
+
+| # | Sentido | Qué | Estado |
+|---|---|---|---|
+| 3 | Checkout → API | `POST /q/:token/orders`. Devuelve `orderId`, `shortCode` y `accessToken` (**una sola vez**). A partir de aquí: `Authorization: Bearer <accessToken>` | Hecho |
+| 4 | Checkout → API | Pide permiso para subir. La API responde con una **URL prefirmada POST** para `quarantine`, que fija el tamaño máximo, el tipo de archivo y la ruta exacta | Por hacer (bloque 2) |
+| 5 | Navegador → S3 | Sube el archivo **directamente**. No pasa ni por Vercel ni por la API | Por hacer (bloque 2) |
+| 6 | Checkout → API | "Subida terminada". La API encola el trabajo `process-document` | Por hacer (bloque 2) |
+| 7 | doc-worker ↔ S3 | Descarga de `quarantine`, detecta el tipo real por los primeros bytes, comprueba límites, **regenera el PDF** (sin JavaScript, adjuntos ni formularios), cuenta las páginas y genera miniaturas. Escribe en `clean`. El pedido pasa a `READY` o `REJECTED` | Por hacer (bloque 2) |
+| 8 | Checkout → API | `GET /orders/:id` cada 1–2 s hasta `READY`. Muestra las miniaturas con URLs prefirmadas de lectura | El endpoint existe; las URLs de miniaturas, por hacer |
+
+Por qué el worker y no el navegador ni la API:
+- **El número de páginas lo decide el worker.** El precio depende de él, y el navegador no es de fiar.
+- **El riesgo es el archivo en sí:** un PDF con scripts, un archivo que finge ser otra cosa, una bomba de descompresión o un exploit contra el lector de PDF. El worker corre aislado, con límites de CPU, memoria y tiempo, y sin más red que S3.
+- **La vista previa es del PDF saneado**, que es exactamente lo que se imprime.
+
+## 3. Precio y pago
+
+| # | Sentido | Qué | Estado |
+|---|---|---|---|
+| 9 | Checkout → API | `PUT /orders/:id/options`. Precio con autoridad, congelado 15 min. Antes, el checkout puede mostrar una vista previa con `quote()` de `@selfprint/domain` | Hecho |
+| 10 | Checkout → Proveedor | El SDK del proveedor convierte la tarjeta en un token en el navegador. **La tarjeta nunca llega a la API** | Por hacer (bloque 4) |
+| 11 | Checkout → API | `POST /orders/:id/payment` con el token y una clave de idempotencia | Por hacer (bloque 4) |
+| 12 | API → Proveedor | **Autoriza** el cargo sin capturarlo. La API responde al checkout | Por hacer (bloque 4) |
+| 13 | Proveedor → API | **Webhook**: confirmación asíncrona; manda sobre lo que diga el navegador | Por hacer (bloque 4) |
+
+## 4. Impresión
+
+| # | Sentido | Qué | Estado |
+|---|---|---|---|
+| 14 | — | ¿Pagar dispara la impresión o hay un botón "Imprimir" aparte? **Pendiente de decidir** (ver abajo) | Pendiente |
+| 15 | API | En una transacción: pedido → `QUEUED`, se crea el `PrintJob` y un evento en el outbox | Por hacer (bloque 3) |
+| 16 | API → Conector | `job.dispatch` por WebSocket con una URL prefirmada de descarga, el `sha256` y las opciones | Contrato hecho; servidor por hacer (bloque 3) |
+| 17 | Conector → S3 | Descarga con esa URL (el conector **no tiene credenciales de AWS**) y comprueba el `sha256` | Contrato hecho |
+| 18 | Conector → Impresora | IPP Print-Job | Del conector |
+| 19 | Conector → API | `job.accepted`, `job.progress` y al final `job.completed`, `job.failed` o `job.rejected` | Contrato hecho; servidor por hacer |
+
+## 5. Cierre
+
+| # | Sentido | Qué | Estado |
+|---|---|---|---|
+| 20 | API → Proveedor | Completo: **captura**. Parcial: captura proporcional. Rechazado antes de imprimir: **anula**. Resultado desconocido: `NEEDS_ATTENTION`, decide una persona | Reglas hechas (`settlementActionFor`); integración por hacer |
+| 21 | API → Email | Aviso a la tienda (y recibo al cliente, si se decide) | Por hacer (bloque 5) |
+| 22 | API → Checkout | Estado final, por el mismo polling del paso 8 | El endpoint existe |
+
+## 6. Comunicaciones permanentes
+
+| Sentido | Qué | Estado |
+|---|---|---|
+| Conector → API | `POST /agent/v1/pair`, una vez, con el código de 8 caracteres del admin | Contrato hecho; servidor por hacer |
+| Conector → API | `heartbeat`. Con 3 seguidos perdidos, la impresora pasa a `OFFLINE` y el checkout deja de aceptar pedidos | Contrato hecho; servidor por hacer |
+| API → Conector | `config.sync`: impresoras y su configuración | Contrato hecho; servidor por hacer |
+| Admin ↔ API | Tiendas, ubicaciones, impresoras, precios, emparejar conectores, generar QR, resolver `NEEDS_ATTENTION` | Por hacer (bloque 6). Login pendiente (Clerk o Better Auth) |
+
+## 7. Trabajos en segundo plano
+
+| Trabajo | Cuándo | Paso |
+|---|---|---|
+| `process-document` (doc-worker) | Al terminar la subida | 6–7 |
+| Publicador del outbox | Tras cada cambio de estado que deba avisar a alguien | 15, 20, 21 |
+| `dispatch-job` | Pago autorizado | 16 |
+| `capture-payment` / `void-payment` | Al llegar el resultado del conector; reintentos idempotentes | 20 |
+| `send-email` | Pedido terminado o que necesita atención | 21 |
+| Barridos periódicos | Precios caducados → `EXPIRED`; autorizaciones a punto de caducar; trabajos atascados; conectores sin heartbeat | Continuo |
+
+Propuesta, no decidida: **pg-boss**, una cola sobre el mismo Postgres.
+
+## 8. Orden de construcción
+
+1. **Entorno Docker** para el equipo (D-072): hecho.
+2. Subida de archivos y doc-worker.
+3. Gateway del conector, impresora IPP simulada y fixtures del protocolo.
+4. Pagos (proveedor falso, después Square sandbox) y captura.
+5. Outbox, cola y emails.
+6. API del admin.
+
+## Pendientes de este flujo
+
+| Tema | Quién decide |
+|---|---|
+| ¿Pagar = imprimir, o botón "Imprimir" aparte? Recomendación: pagar = imprimir, para no dejar autorizaciones colgadas | Tech lead (negocio) |
+| ¿Recibo por email al cliente? | Tech lead (negocio) |
+| Polling o SSE para el estado del pedido en el checkout | Tech lead + vibe coder |
+| pg-boss como cola | Tech lead |

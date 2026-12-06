@@ -38,6 +38,7 @@
 - **Concepto:** tests junto al código (`x.ts` + `x.test.ts`) para que se muevan juntos.
 
 ### D-044 · Docker Compose solo para el Postgres local; PGlite en los tests
+- **Estado:** Reemplazada por D-072 (Compose levanta ahora todo el backend). La parte de los tests sigue igual.
 - **Qué:** `docker-compose.yml` levanta Postgres 17 con los roles de D-047 (`docker/postgres/init.sql`). Los tests no usan Docker, sino PGlite.
 - **Por qué:**
   - para desarrollar la API hace falta un Postgres completo: varias conexiones, pg-boss más adelante;
@@ -117,6 +118,124 @@
 - **Nota:** pnpm no ejecuta `postinstall` cuando todo está ya instalado ("Already up to date"). Si alguien borra `src/generated`, debe ejecutar `pnpm --filter @selfprint/db prisma:generate`.
 - **Concepto:** *docs as code*: las instrucciones del proyecto se versionan, revisan y cambian como el código.
 
+### D-072 · Todo el backend local con un solo `docker compose up`
+- **Qué:** `docker-compose.yml` levanta cuatro servicios:
+  - `postgres`: con los roles de D-047, igual que antes;
+  - `s3`: almacenamiento compatible con S3 (D-073);
+  - `setup`: trabajo de una sola vez. Aplica las migraciones como `owner`, crea los buckets (D-074) y carga el seed (D-057). Es idempotente y se ejecuta en cada `up`;
+  - `api`: la API con el rol restringido, así que RLS aplica.
+
+  La API arranca solo cuando `setup` termina bien (`service_completed_successfully`). `docker compose up --wait` espera a su healthcheck en `/health`.
+- **Dónde:** `docker-compose.yml`, `apps/api/Dockerfile` (D-075), `.dockerignore`.
+- **Por qué:** el vibe coder construye el checkout, el admin y el conector contra la API. No debería tener que instalar y arrancar la API a mano, ni desplegarla en AWS, para desarrollar.
+- **Objetivo:** con Docker Desktop y Node (solo para crear el `.env`), el backend completo queda listo en `localhost:3000` con dos comandos (`AGENTS.md` §4).
+- **Qué no cambia:** los tests siguen sin Docker (PGlite, D-056). Docker sirve para **arrancar** el sistema, no para probarlo.
+- **Alternativa descartada:**
+  - **un entorno compartido en AWS para desarrollo:** cuesta dinero, depende de la red y los cambios de uno pisan a los de otro;
+  - **migrar y sembrar dentro del arranque de la API:** la API tendría que conectarse como `owner` y saltarse la separación de roles de D-047.
+- **Si cambia el requisito:**
+  - un servicio nuevo (doc-worker, emails, impresora simulada) se añade al mismo `docker-compose.yml`;
+  - para empezar de cero: `docker compose down -v` borra la base de datos y los archivos.
+- **Concepto:** *paridad entre entornos*. El entorno local reproduce las piezas de producción (roles, S3, CORS) para que los fallos aparezcan en tu máquina y no en staging.
+
+### D-073 · RustFS como S3 local en lugar de MinIO
+- **Qué:** el servicio `s3` usa la imagen `rustfs/rustfs:1.0.7` (Apache 2.0), con la API S3 en el puerto 9000 y la consola web en el 9001.
+- **Dónde:** `docker-compose.yml`.
+- **Por qué:**
+  - MinIO, la opción habitual, dejó de publicar imágenes de su edición comunitaria en octubre de 2025, entró en modo mantenimiento en diciembre de 2025 y archivó el repositorio en 2026. No recibe parches de seguridad;
+  - RustFS se probó el 2026-12-06 con el SDK de AWS que usará la API y pasó todo lo que necesitamos:
+    - una subida con URL prefirmada POST que respeta los límites → 204;
+    - una subida que excede el tamaño, cambia la ruta o cambia el tipo de archivo → 400;
+    - una URL prefirmada de lectura → 200;
+    - CORS que permite el origen del checkout y rechaza cualquier otro;
+    - la caducidad automática de objetos (*lifecycle*).
+- **Objetivo:** probar en local el mismo flujo de subida que tendremos en AWS S3.
+- **Alternativa descartada:**
+  - **SeaweedFS:** válido, pero no se probó y su configuración es más compleja;
+  - **imágenes antiguas o *forks* de MinIO:** sin mantenimiento o de origen poco claro;
+  - **LocalStack:** emula muchos servicios de AWS y pesa más de lo que necesitamos.
+- **Ojo:** las versiones de RustFS anteriores a `1.0.0-alpha.83` **no validaban** las condiciones de una subida POST (CVE-2026-27607). Al cambiar de versión, no bajar de esa.
+- **Si cambia el requisito:** cambiar de servidor S3 es cambiar `image:` y las variables `RUSTFS_*`. La API no lo nota, porque solo habla el protocolo S3.
+- **Concepto:** depender de un **protocolo** (S3) y no de un producto permite cambiar el producto sin tocar el código.
+
+### D-074 · Buckets `quarantine` y `clean`, creados por script solo en local
+- **Qué:** `apps/api/scripts/init-storage.ts` crea dos buckets, si no existen, y les aplica:
+  - CORS con los orígenes de `CORS_ORIGINS` (checkout y admin), solo para `GET` y `POST`;
+  - caducidad automática: `quarantine` a 1 día, `clean` a 7 días.
+- **Dónde:** `apps/api/scripts/init-storage.ts`, servicio `setup` de `docker-compose.yml`, variables `S3_*`.
+- **Por qué:**
+  - **dos buckets:** lo que sube el cliente no se ha revisado. Nunca se mezcla con lo saneado, que es lo único que llega a la impresora;
+  - **caducidad:** son documentos personales. No guardamos nada más tiempo del necesario para imprimir y resolver incidencias.
+- **Objetivo:** que el bloque de subida (bloque 2) tenga sus buckets listos, con las mismas reglas que en AWS.
+- **Seguridad:** el script se niega a ejecutarse con `NODE_ENV=production`. En AWS, los buckets, su CORS y su caducidad los crea Terraform.
+- **Alternativa descartada:** un contenedor con la CLI de AWS o de MinIO. Añade una imagen de cientos de MB solo para crear dos buckets, cuando la imagen de la API ya tiene el SDK.
+- **Si cambia el requisito:**
+  - los días de caducidad se cambian aquí y en Terraform;
+  - los nombres son variables (`S3_BUCKET_QUARANTINE`, `S3_BUCKET_CLEAN`), porque en AWS deben ser únicos en todo el mundo.
+- **Concepto:** *cuarentena*. Lo que llega de fuera se guarda aparte hasta revisarlo, como en un aeropuerto.
+
+### D-075 · Imagen Docker de la API para desarrollo
+- **Qué:** `apps/api/Dockerfile`:
+  - parte de `node:22.23.1-bookworm-slim`;
+  - instala las dependencias en una capa propia, que se reutiliza mientras no cambie ningún `package.json` ni el lockfile;
+  - compila la API con SWC.
+
+  `setup` y `api` usan la misma imagen.
+- **Dónde:** `apps/api/Dockerfile`, `.dockerignore`.
+- **Por qué:**
+  - **se copia el workspace entero:** los paquetes compartidos se ejecutan como TypeScript (D-046) y Node no quita los tipos dentro de `node_modules`. Aplanar con `pnpm deploy` los rompería;
+  - **Debian slim y no Alpine:** el CLI de Prisma (migraciones) necesita OpenSSL y glibc, y en Alpine da problemas;
+  - **`.dockerignore`:** ni `.env`, ni `node_modules` de Windows, ni `dist` entran en la imagen.
+- **Objetivo:** que la API en Docker sea el mismo código que se prueba, construida igual en cualquier máquina.
+- **Alternativa descartada:** ejecutar la API desde el código del host montado como volumen. Mezcla `node_modules` de Windows y Linux, que no son compatibles.
+- **Si cambia el requisito:** la imagen de **producción** (sin dependencias de desarrollo, con usuario sin privilegios) queda para el architect; ver Pendientes.
+- **Concepto:** *capas de Docker*. Cada instrucción es una capa en caché; lo que cambia poco va arriba para no reinstalar dependencias cada vez que tocas una línea de código.
+
+### D-077 · Puertos locales fijos; el QR apunta al checkout
+- **Qué:**
+
+  | Pieza | Puerto |
+  |---|---|
+  | API | 3000 |
+  | Checkout | 3001 |
+  | Admin | 3002 |
+  | Postgres | 5432 |
+  | S3 | 9000 |
+  | Consola de S3 | 9001 (`/rustfs/console/`) |
+
+  Las URLs de QR que imprime el seed apuntan al checkout (`CHECKOUT_BASE_URL=http://localhost:3001`).
+- **Dónde:** `docker-compose.yml`, `apps/api/.env.example`, `AGENTS.md` §4 y §6.
+- **Por qué:**
+  - el QR lo abre el móvil del cliente, que ve el **checkout**. El checkout es quien llama a la API (`docs/flujo.md`, paso 1);
+  - los orígenes de CORS (D-076) son exactos, así que los puertos deben ser fijos y conocidos.
+- **Objetivo:** que el checkout del vibe coder funcione contra la API sin tocar configuración.
+- **Si cambia el requisito:** cambiar un puerto obliga a cambiar `CORS_ORIGINS` y `CHECKOUT_BASE_URL` en `docker-compose.yml` y en `.env.example`.
+
+### D-078 · Dos direcciones para S3: interna y pública
+- **Qué:** la API recibe dos variables:
+  - `S3_ENDPOINT` (`http://s3:9000`): la usa para hablar con S3 desde dentro de Docker;
+  - `S3_PUBLIC_ENDPOINT` (`http://localhost:9000`): la usa para **firmar** las URLs que abrirá el navegador o el conector.
+- **Dónde:** `docker-compose.yml` (bloque `x-s3-dev`). El adaptador de S3 que las use llega en el bloque 2.
+- **Por qué:**
+  - una URL prefirmada incluye el host en la firma. Si se firma para `s3:9000` y el navegador la abre como `localhost:9000`, S3 responde **403**. Se comprobó con RustFS;
+  - dentro de Docker, el nombre `s3` existe y `localhost` es el propio contenedor. En tu máquina es al revés.
+  - Firmar una URL no hace ninguna llamada de red: es un cálculo. Por eso se puede firmar con un host que la API no alcanza.
+- **Objetivo:** que las subidas y descargas con URL prefirmada funcionen igual en Docker que en AWS. En AWS, las dos variables no se ponen y el SDK usa el S3 real.
+- **Ojo:** si el conector se ejecuta **dentro** de otro contenedor, `localhost:9000` no le sirve. Debe ejecutarse en el host o usar `host.docker.internal`.
+- **Concepto:** una firma **HMAC** cubre el método, el host, la ruta y la caducidad. Cambiar cualquiera de ellos la invalida, y eso es lo que impide reutilizar una URL para otra cosa.
+
+### D-079 · El conector lo desarrolla el vibe coder
+- **Qué:** el vibe coder pasa a desarrollar también el Edge Connector, además del checkout y el admin. El architect sigue con la infraestructura de AWS y Terraform.
+- **Dónde:** tabla de equipo de `AGENTS.md`.
+- **Por qué:** decisión del tech lead (2026-12-06).
+- **Qué no cambia:**
+  - el lenguaje sigue siendo Go (D-002), salvo que el vibe coder proponga otra cosa y lo apruebe el tech lead;
+  - el contrato es `packages/edge-protocol` (`PROTOCOL.md` y JSON Schema), y lo mantiene el tech lead.
+- **Objetivo:** que el conector se construya contra el contrato y contra la API en Docker, sin depender de una impresora física (impresora IPP simulada en el bloque 3).
+- **Si cambia el requisito:** actualizar la tabla de equipo en `AGENTS.md`.
+
 ## Pendientes
 - **Confirmar D-070 con el architect** (Architect): topología de despliegue, región `us-east-1` y entornos `staging`/`prod`.
 - **Contratar Vercel Pro** (Tech lead): necesario para uso comercial; revisar precios.
+- **Imagen Docker de producción de la API** (Architect): sin dependencias de desarrollo, con usuario sin privilegios, y Node 22 o 24 (D-075).
+- **Lenguaje del conector** (Vibe coder + Tech lead): Go según D-002; confirmar con quien lo va a escribir (D-079).

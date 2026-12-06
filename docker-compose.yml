@@ -1,4 +1,25 @@
-# Local development only. Production uses RDS (roles created by Terraform with the same names).
+# Local development only (D-072). Production uses RDS + S3 created by Terraform (same role names).
+#
+#   node apps/api/scripts/init-env.ts   # once: creates apps/api/.env with your own QR key
+#   docker compose up -d --build --wait # whole backend: Postgres, S3, migrations + seed, API
+#   docker compose logs setup           # shows the QR URL of the seeded printer
+#
+# Ports on your machine: API 3000 · checkout 3001 · admin 3002 (both run outside Docker) ·
+# Postgres 5432 · S3 9000 · S3 web console http://localhost:9001/rustfs/console/ (D-077). Every password here is for local use only.
+
+x-s3-dev: &s3-dev
+  # Inside Docker the API reaches S3 as "s3"; your browser reaches it as "localhost". A presigned URL
+  # is only valid for the host it was signed for, so browser-facing URLs are signed with
+  # S3_PUBLIC_ENDPOINT (D-078).
+  S3_ENDPOINT: http://s3:9000
+  S3_PUBLIC_ENDPOINT: http://localhost:9000
+  S3_REGION: us-east-1
+  S3_ACCESS_KEY_ID: selfprint
+  S3_SECRET_ACCESS_KEY: selfprint-dev-secret
+  S3_BUCKET_QUARANTINE: selfprint-dev-quarantine
+  S3_BUCKET_CLEAN: selfprint-dev-clean
+  CORS_ORIGINS: http://localhost:3001,http://localhost:3002
+
 services:
   postgres:
     image: postgres:17-alpine
@@ -17,5 +38,71 @@ services:
       timeout: 3s
       retries: 30
 
+  # S3-compatible storage. RustFS replaces MinIO, which no longer ships community images (D-073).
+  s3:
+    image: rustfs/rustfs:1.0.7
+    environment:
+      RUSTFS_ACCESS_KEY: selfprint
+      RUSTFS_SECRET_KEY: selfprint-dev-secret
+      RUSTFS_CONSOLE_ENABLE: "true"
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - s3data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:9000/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # One-shot job: migrations (as owner), buckets, demo data. Idempotent; runs on every `up`.
+  setup:
+    build: { context: ., dockerfile: apps/api/Dockerfile }
+    image: selfprint-api:dev
+    env_file:
+      - path: apps/api/.env # only QR_KEYRING is taken from here; everything else is overridden below
+        required: true
+    environment:
+      <<: *s3-dev
+      NODE_ENV: development
+      DATABASE_URL: postgresql://selfprint_owner:selfprint_owner@postgres:5432/selfprint
+      SYSTEM_DATABASE_URL: postgresql://selfprint_system:selfprint_system@postgres:5432/selfprint
+      CHECKOUT_BASE_URL: http://localhost:3001
+      PRISMA_HIDE_UPDATE_MESSAGE: "1" # stable versions only (D-045); the banner suggests an RC
+    command:
+      - sh
+      - -c
+      - >-
+        pnpm --filter @selfprint/db exec prisma migrate deploy &&
+        node scripts/init-storage.ts &&
+        node scripts/seed-dev.ts
+    depends_on:
+      postgres: { condition: service_healthy }
+      s3: { condition: service_healthy }
+    restart: "no"
+
+  api:
+    image: selfprint-api:dev
+    env_file:
+      - path: apps/api/.env
+        required: true
+    environment:
+      <<: *s3-dev
+      NODE_ENV: development
+      PORT: "3000"
+      # Restricted role: Row Level Security applies (D-047).
+      DATABASE_URL: postgresql://selfprint_app:selfprint_app@postgres:5432/selfprint
+    ports:
+      - "3000:3000"
+    depends_on:
+      setup: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
 volumes:
   pgdata:
+  s3data:

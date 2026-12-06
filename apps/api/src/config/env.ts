@@ -26,6 +26,19 @@ const EnvSchema = z
     SALES_TAX_BPS: z.coerce.number().int().min(0).max(10_000).optional(),
     /** How long a price stays valid before the customer must pay. */
     QUOTE_TTL_MINUTES: z.coerce.number().int().min(1).max(120).default(15),
+    /**
+     * Comma-separated exact origins of the frontends allowed to call the API from a browser (D-076).
+     * Empty = no browser origin allowed (fail-closed). Never "*".
+     */
+    CORS_ORIGINS: z
+      .string()
+      .default('')
+      .transform((raw) => raw.split(',').map((o) => o.trim()).filter(Boolean))
+      .pipe(
+        z.array(
+          z.url().refine((o) => URL.canParse(o) && new URL(o).origin === o, 'must be an exact origin, e.g. http://localhost:3001'),
+        ),
+      ),
   })
   .superRefine((env, ctx) => {
     // In production the tax rate must be set on purpose, never defaulted to 0.

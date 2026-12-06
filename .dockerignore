@@ -1,0 +1,11 @@
+# Keep the Docker build context small and free of secrets and host-built artifacts.
+**/node_modules
+**/dist
+**/coverage
+**/.env
+**/.env.*
+!**/.env.example
+**/src/generated
+.git
+docs
+*.log

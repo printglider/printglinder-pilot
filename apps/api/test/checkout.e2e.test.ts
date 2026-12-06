@@ -9,6 +9,7 @@ const SHOP_B = '01930000-0000-7000-8000-00000000000b';
 const PRINTER_A = '01930000-0000-7000-8000-0000000000a1';
 const PRINTER_B = '01930000-0000-7000-8000-0000000000b1';
 const PRINTER_A_OFF = '01930000-0000-7000-8000-0000000000a2';
+const CHECKOUT_ORIGIN = 'http://localhost:3001';
 
 describe('GET /q/:token (checkout entry point)', () => {
   let database: TestDatabase;
@@ -33,7 +34,7 @@ describe('GET /q/:token (checkout entry point)', () => {
         ('01930000-0000-7000-8000-0000000c0001', '${SHOP_A}', '${PRINTER_A}', 'LETTER', 'BW', 15),
         ('01930000-0000-7000-8000-0000000c0002', '${SHOP_A}', '${PRINTER_A}', 'LETTER', 'COLOR', 75);
     `);
-    t = await createTestApp(database);
+    t = await createTestApp(database, { env: { CORS_ORIGINS: CHECKOUT_ORIGIN } });
   });
 
   afterAll(async () => {
@@ -85,5 +86,24 @@ describe('GET /q/:token (checkout entry point)', () => {
 
   it('health check answers without touching the database', async () => {
     await http().get('/health').expect(200, { status: 'ok' });
+  });
+
+  it('CORS: lets the checkout origin call the API from a browser', async () => {
+    const res = await http()
+      .options(`/q/${t.qr(PRINTER_A, SHOP_A, 2)}`)
+      .set('Origin', CHECKOUT_ORIGIN)
+      .set('Access-Control-Request-Method', 'GET')
+      .set('Access-Control-Request-Headers', 'authorization');
+    expect(res.status).toBe(204);
+    expect(res.headers['access-control-allow-origin']).toBe(CHECKOUT_ORIGIN);
+    expect(res.headers['access-control-allow-headers']).toContain('Authorization');
+  });
+
+  it('CORS: gives no permission to any other origin', async () => {
+    const res = await http()
+      .options(`/q/${t.qr(PRINTER_A, SHOP_A, 2)}`)
+      .set('Origin', 'https://evil.example')
+      .set('Access-Control-Request-Method', 'GET');
+    expect(res.headers['access-control-allow-origin']).toBeUndefined();
   });
 });

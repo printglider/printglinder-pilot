@@ -254,16 +254,42 @@ apps/api/
   - `asSuperuser()` ejecuta SQL saltándose RLS a mitad de un test, por ejemplo para simular el worker de documentos, que aún no existe.
 - **Objetivo:** que cada nuevo test e2e sea corto y que todos prueben la misma aplicación que producción.
 
+### D-076 · CORS con orígenes exactos (`CORS_ORIGINS`)
+- **Qué:** `configureApp` activa CORS solo para los orígenes de `CORS_ORIGINS`, una lista separada por comas. Permite los métodos `GET`, `POST`, `PUT` y `DELETE` y las cabeceras `Authorization`, `Content-Type` e `Idempotency-Key`. Nunca envía cookies (`credentials: false`).
+- **Dónde:** `apps/api/src/bootstrap.ts`, `apps/api/src/config/env.ts`. Tests en `config/env.test.ts` y `test/checkout.e2e.test.ts`.
+- **Por qué:**
+  - el checkout (`localhost:3001` o Vercel) y la API (`localhost:3000` o AWS) están en orígenes distintos. Sin CORS, el navegador bloquea las llamadas;
+  - la autenticación va por cabecera Bearer (D-061, D-070), así que no hacen falta cookies entre dominios.
+- **Objetivo:** que solo nuestros frontends puedan llamar a la API desde un navegador.
+- **Validación al arrancar:** cada valor debe ser un origen exacto (`http://localhost:3001`). Se rechazan `*`, una barra final o una ruta. Si la variable falta, la lista queda vacía: ningún navegador de otro origen puede llamar (*fail-closed*).
+- **Test de seguridad:** se vio fallar el test "ningún otro origen" con la política abierta (`origin: true`) antes de dejar la definitiva.
+- **Alternativa descartada:** `origin: '*'`. Cualquier web podría usar la API desde el navegador de un cliente.
+- **Si cambia el requisito:**
+  - un frontend nuevo o un dominio nuevo de Vercel se añade a `CORS_ORIGINS` en cada entorno;
+  - una cabecera nueva enviada desde el navegador se añade a `allowedHeaders`, o el navegador la bloqueará.
+- **Concepto:** CORS no protege la API de servidores ni de `curl`: es el navegador quien lo aplica. Protege a **los usuarios**, impidiendo que una web ajena use su navegador para llamar a nuestra API.
+
 ## Cómo trabajar en local
 
+Opción A, todo en Docker (lo más sencillo; ver D-072):
+
 ```powershell
-docker compose up -d --wait
+node apps/api/scripts/init-env.ts
+docker compose up -d --build --wait
+docker compose logs setup
+```
+
+Opción B, la API en tu máquina, para desarrollarla con depuración. Arranca solo la base de datos y S3:
+
+```powershell
+docker compose up -d --wait postgres s3
+pnpm --filter @selfprint/api env:init
 pnpm --filter @selfprint/api db:migrate
 pnpm --filter @selfprint/api seed:dev
 pnpm --filter @selfprint/api dev
 ```
 
-`apps/api/.env` se crea a partir de `.env.example` y ya tiene una clave QR aleatoria. No se sube a git.
+`apps/api/.env` se crea a partir de `.env.example` y ya tiene una clave QR aleatoria. No se sube a git. Con la opción B, los buckets se crean con `docker compose run --rm setup`.
 
 ## Pendientes
 
@@ -271,7 +297,6 @@ pnpm --filter @selfprint/api dev
 |---|---|---|
 | Aviso `DeprecationWarning: client.query() when the client is already executing a query` del adaptador `pg` de Prisma. No viene de nuestro código; revisar al actualizar `@prisma/adapter-pg` | Tech lead | Dependencias |
 | Rate limiting en `/q/:token` (abuso y enumeración) | Tech lead + architect | `main.ts` o WAF de AWS |
-| CORS cuando exista `apps/web` | Tech lead | `bootstrap.ts` |
 | Logs estructurados (pino) con request id, para CloudWatch | Tech lead | `main.ts` |
 | `SystemDb` (conexión `BYPASSRLS`) para webhooks y conectores | Tech lead | `infrastructure/database` |
 | Node 22 o 24 en la imagen de producción (en 24 el *type stripping* es estable) | Architect | Dockerfile |
