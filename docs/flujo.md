@@ -44,7 +44,7 @@ Por qué el worker y no el navegador ni la API:
 | 10 | Checkout → Proveedor | El SDK del proveedor convierte la tarjeta en un token en el navegador. **La tarjeta nunca llega a la API**. En local, con el proveedor falso, el token es `fake-ok`, `fake-declined`… | Del checkout. Proveedor real (Square o Stripe) sin elegir (D-099) |
 | 11 | Checkout → API | `POST /orders/:id/payment` con `{ sourceToken }` y la cabecera `Idempotency-Key` (una por intento; la misma para reintentar) | Hecho (D-100, D-104) |
 | 12 | API → Proveedor | **Autoriza** el cargo sin capturarlo y, en la misma transacción que lo registra, encola el pedido. Responde 202, 422 (rechazada), 503 (sin respuesta: reintentar con la misma clave) o 409 | Hecho con el proveedor falso (D-099, D-102) |
-| 13 | Proveedor → API | **Webhook** `POST /webhooks/payments/:provider`, firmado: confirmación asíncrona; manda sobre lo que diga el navegador y resuelve los pagos `PENDING` | Hecho con el proveedor falso (D-103) |
+| 13 | Proveedor → API | **Webhook** `POST /webhooks/payments/:provider`, firmado: confirmación asíncrona; manda sobre lo que diga el navegador y resuelve los pagos `PENDING`. Si no llega, un barrido pregunta al proveedor a los 2 min (D-107) | Hecho con el proveedor falso (D-103, D-107) |
 
 ## 4. Impresión
 
@@ -83,7 +83,7 @@ Por qué el worker y no el navegador ni la API:
 | `dispatch-job` | Pago autorizado | 16. Hecho: lo entrega el gateway (D-096), sin cola |
 | `SettlementRelay`: captura y anulación | Cada 5 s, lo que haya en la outbox; reintentos con espera creciente | 20. Hecho (D-101) |
 | `send-email` | Pedido terminado o que necesita atención | 21. Fase 2 (D-105) |
-| Barridos periódicos | Precios caducados → `EXPIRED`; pagos `PENDING` sin resolver; autorizaciones a punto de caducar; trabajos atascados; limpieza de `webhook_events` y `DRAFT`. Conectores sin heartbeat: hecho (D-092) | Bloque 5 (D-105): temporizadores en la API, como el relay |
+| Barridos periódicos | Cada minuto: pagos `PENDING` sin resolver (D-107) y pedidos abandonados 24 h → `CANCELLED`/`EXPIRED` (D-106). Cada hora: informe de lo que necesita a una persona (D-108) y limpieza de `webhook_events` (D-109). Conectores sin heartbeat: D-092 | Hecho (D-110): `PeriodicTask` dentro de la API |
 
 **pg-boss** (una cola sobre el mismo Postgres) queda para la fase 2 (D-105).
 
@@ -93,7 +93,7 @@ Por qué el worker y no el navegador ni la API:
 2. **Subida de archivos y doc-worker**: hecho (D-080 a D-088).
 3. **Gateway del conector**: hecho (D-090 a D-098). La impresora simulada y el conector quedan para el vibe coder.
 4. **Pagos**: hecho con el proveedor falso (D-099 a D-104). Falta el proveedor real (Square o Stripe).
-5. **Barridos periódicos** (D-105). La outbox general, pg-boss y los emails pasan a la fase 2.
+5. **Barridos periódicos**: hecho (D-105 a D-110). La outbox general, pg-boss y los emails pasan a la fase 2.
 6. API del admin, con la lista de pedidos que necesitan a una persona (sustituye a los emails en el MVP).
 
 ## Pendientes de este flujo

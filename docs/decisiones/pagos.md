@@ -9,7 +9,8 @@ apps/api/src/modules/payments/
 │   ├── payment.repository.port.ts     persistencia de pagos, webhooks y comandos de la outbox
 │   ├── pay-order.use-case.ts          autorizar y encolar el pedido en una transacción (D-100, D-102)
 │   ├── apply-payment-webhook.use-case.ts   lo que confirma el proveedor (D-103)
-│   └── settle-payments.use-case.ts    capturar o anular lo que dice la outbox, con reintentos (D-101)
+│   ├── settle-payments.use-case.ts    capturar o anular lo que dice la outbox, con reintentos (D-101)
+│   └── resolve-pending-payments.use-case.ts   barridos: pagos PENDING y webhooks antiguos (barridos.md, D-107, D-109)
 ├── infrastructure/
 │   ├── fake-payment-gateway.ts        proveedor falso para desarrollo y tests
 │   ├── prisma-payment.repository.ts
@@ -176,10 +177,8 @@ SettlementRelay (cada 5 s) ── proveedor.capture(clave = id del comando) ─�
 | Tema | Quién decide | Dónde impacta |
 |---|---|---|
 | Square o Stripe. **Bloquea producción** (D-099) | Tech lead (negocio) | Adaptador nuevo de `PaymentGateway` |
-| Pagos `PENDING` sin webhook ni reintento: barrido que pregunta al proveedor | Tech lead | Bloque 5 (barridos) |
-| Ventana de la autorización (Square ~6 días, Stripe 7): avisar o anular antes de que caduque un pedido en `NEEDS_ATTENTION` o `PARTIAL` | Tech lead (negocio) | Barrido (bloque 5) + admin (bloque 6) (D-105) |
+| Ventana de la autorización (Square ~6 días, Stripe 7): avisar o anular antes de que caduque un pedido en `NEEDS_ATTENTION` o `PARTIAL` | Tech lead (negocio) | Hoy solo aviso en el log (D-108); admin (bloque 6) |
 | Resolver `PARTIAL` y `NEEDS_ATTENTION`: capturar todo, una parte o anular | Tech lead (negocio) | Admin (bloque 6) + `enqueueSettlementCommand` con importe |
-| Avisar de los comandos que agotan los 12 intentos | Tech lead | Admin (bloque 6); email en la fase 2 (D-105) |
+| Avisar de los comandos que agotan los 12 intentos | Tech lead | Hoy en el log (D-108); admin (bloque 6); email en la fase 2 |
 | Cómo sabe el checkout qué SDK cargar (proveedor e id público de la app) | Tech lead + vibe coder | `GET /q/:token` |
 | Reembolsos (`CAPTURED` → `REFUNDED`) | Tech lead (negocio) | Admin (bloque 6) |
-| Borrar `webhook_events` antiguos | Tech lead | Bloque 5 |

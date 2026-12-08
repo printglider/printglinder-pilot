@@ -26,6 +26,16 @@ export type AuthorizeResult =
   /** The provider answered: no. `code` is stable and safe to show (CARD_DECLINED, INSUFFICIENT_FUNDS...). */
   | { readonly outcome: 'DECLINED'; readonly code: string };
 
+/**
+ * What the provider knows about an authorization we started (D-107), found by our idempotency key / referenceId.
+ * Used when our call got no answer and no webhook arrived.
+ */
+export type LookupResult =
+  | { readonly outcome: 'AUTHORIZED'; readonly providerPaymentId: string }
+  | { readonly outcome: 'DECLINED'; readonly code: string }
+  /** The provider has no payment with that key: the card was never authorized (or not yet). */
+  | { readonly outcome: 'NOT_FOUND' };
+
 export interface SettleRequest {
   readonly providerPaymentId: string;
   readonly idempotencyKey: string;
@@ -47,6 +57,12 @@ export interface PaymentGateway {
   readonly provider: PaymentProviderName;
   /** Holds the money on the card without charging it (delayed capture). */
   authorize(request: AuthorizeRequest): Promise<AuthorizeResult>;
+  /**
+   * Asks the provider what happened to an authorization whose answer we never got (D-107).
+   * Square: search payments by reference_id; Stripe: search PaymentIntents by metadata. Throws
+   * PaymentProviderUnavailableError when the provider does not answer.
+   */
+  lookup(request: { readonly idempotencyKey: string; readonly referenceId: string }): Promise<LookupResult>;
   /** Charges what was authorized. */
   capture(request: SettleRequest): Promise<void>;
   /** Releases the hold: the customer pays nothing. */

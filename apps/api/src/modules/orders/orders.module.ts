@@ -15,6 +15,8 @@ import { OrderAccessGuard } from './http/order-access.guard.js';
 import { OrdersController } from './http/orders.controller.js';
 import { PlaceholderTaxResolver } from './infrastructure/placeholder-tax.resolver.js';
 import { PrismaOrderRepository } from './infrastructure/prisma-order.repository.js';
+import { ABANDONED_ORDER_REPOSITORY, ExpireAbandonedOrders } from './application/expire-abandoned-orders.use-case.js';
+import { PrismaAbandonedOrders } from './infrastructure/prisma-abandoned-orders.js';
 
 @Module({
   imports: [CheckoutModule], // reuses GetCheckoutPrinter to validate the QR when creating an order
@@ -32,8 +34,11 @@ import { PrismaOrderRepository } from './infrastructure/prisma-order.repository.
     { provide: TAX_POLICY_RESOLVER, useClass: PlaceholderTaxResolver },
     { provide: DOCUMENT_REPOSITORY, useClass: PrismaDocumentRepository },
     { provide: DOCUMENT_STORAGE, useClass: S3DocumentStorage },
+    ExpireAbandonedOrders,
+    { provide: ABANDONED_ORDER_REPOSITORY, useClass: PrismaAbandonedOrders },
   ],
-  // The customer's order token also protects endpoints of other modules (e.g. the development payment, D-094).
-  exports: [OrderAccessGuard, AuthorizeOrderAccess],
+  // The customer's order token also protects endpoints of other modules (the payment, D-104).
+  // ExpireAbandonedOrders is run by the sweeps module (D-105).
+  exports: [OrderAccessGuard, AuthorizeOrderAccess, ExpireAbandonedOrders],
 })
 export class OrdersModule {}

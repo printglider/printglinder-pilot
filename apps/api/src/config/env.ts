@@ -55,6 +55,10 @@ const EnvSchema = z
     FAKE_PAYMENTS_WEBHOOK_SECRET: z.string().min(16).default('fake-payments-webhook-secret-dev'),
     /** How often the relay captures or voids what the outbox holds (D-101). */
     PAYMENT_RELAY_INTERVAL_SECONDS: z.coerce.number().int().min(1).max(3600).default(5),
+    /** How often the sweeps close abandoned orders and resolve PENDING payments (D-106, D-107). */
+    SWEEP_INTERVAL_SECONDS: z.coerce.number().int().min(5).max(3600).default(60),
+    /** How often the attention report and the cleanup of old webhook events run (D-108, D-109). */
+    HOUSEKEEPING_INTERVAL_SECONDS: z.coerce.number().int().min(60).max(86_400).default(3600),
     /**
      * Comma-separated exact origins of the frontends allowed to call the API from a browser (D-076).
      * Empty = no browser origin allowed (fail-closed). Never "*".

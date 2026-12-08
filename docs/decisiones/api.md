@@ -377,6 +377,4 @@ pnpm --filter @selfprint/api dev
 | Logs estructurados (pino) con request id, para CloudWatch | Tech lead | `main.ts` |
 | Node 22 o 24 en la imagen de producción (en 24 el *type stripping* es estable) | Architect | Dockerfile |
 | Dónde guarda el frontend el `accessToken` del pedido (memoria, `sessionStorage` o fragmento de URL) y qué pasa si el cliente cierra la pestaña | Vibe coder + Tech lead | `apps/web` (D-061) |
-| Barrido que pasa a `EXPIRED` los presupuestos vencidos (temporizador en la API, bloque 5, D-105) | Tech lead | `orders` |
-| Limpiar pedidos `DRAFT` abandonados (nunca subieron archivo) | Tech lead | Barrido del bloque 5 (D-105) |
 | Regla fiscal real de Florida → sustituir `PlaceholderTaxResolver` | Tech lead + contador | `orders.module.ts` (D-063) |

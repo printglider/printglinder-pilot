@@ -368,6 +368,8 @@ model Payment {
   @@unique([provider, providerPaymentId])
   @@unique([orderId, requestKey])
   @@index([tenantId, createdAt(sort: Desc)])
+  // The PENDING sweep asks for "status = PENDING AND created_at < ?" across every shop (D-107).
+  @@index([status, createdAt])
   @@map("payments")
 }
 

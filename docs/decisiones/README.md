@@ -18,6 +18,7 @@ Cada decisión estructural o funcional del código queda aquí. Sirve para dos c
 | [api.md](api.md) | App NestJS: estructura, roles de base de datos, checkout, tests e2e, cómo arrancar en local |
 | [gateway-conector.md](gateway-conector.md) | Módulo `agents` de la API: emparejamiento, WebSocket del conector, envío de trabajos y sus resultados |
 | [pagos.md](pagos.md) | Módulo `payments` de la API: proveedor de pago, autorizar = imprimir, captura y anulación por la outbox, webhooks |
+| [barridos.md](barridos.md) | Bloque 5: barridos periódicos (pedidos abandonados, pagos `PENDING`, informe de atención, limpieza) y `PeriodicTask` |
 
 El flujo completo de un pedido (quién habla con quién) está en [../flujo.md](../flujo.md).
 

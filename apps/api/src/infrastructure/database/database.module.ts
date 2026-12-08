@@ -25,9 +25,12 @@ export class TenantDb {
  *   - find an edge agent by the hash of its key or pairing code (the tenant is not known yet);
  *   - the periodic sweep that marks printers of silent agents OFFLINE;
  *   - find the tenant of a payment named by a webhook, and deduplicate webhooks (D-103);
- *   - claim settlement commands from the outbox, which holds every shop's (D-101).
+ *   - claim settlement commands from the outbox, which holds every shop's (D-101);
+ *   - the block 5 sweeps (D-110): READ-ONLY lookups by state and age (abandoned orders, stale PENDING payments,
+ *     the attention report), and deleting old processed rows of webhook_events, which has no tenant.
  * Every query here must filter by a unique hash or id (or, for the outbox, take whole rows of its own
- * table): there is no RLS to catch a missing filter.
+ * table; for the sweeps, by state and age): there is no RLS to catch a missing filter.
+ * Sweeps never write tenant data through here: each change goes through TenantDb.
  * Once the tenant is known, code switches to TenantDb.
  */
 @Injectable()

@@ -10,6 +10,7 @@ import type {
   PaymentRecord,
   PaymentRepository,
   SettlementCommand,
+  StalePendingPayment,
   StartPaymentResult,
 } from '../application/payment.repository.port.js';
 import { enqueueSettlementCommand, SETTLEMENT_TYPES } from './settlement-outbox.js';
@@ -212,5 +213,31 @@ export class PrismaPaymentRepository implements PaymentRepository {
 
   async retrySettlementAt(command: SettlementCommand, at: Date): Promise<void> {
     await this.tenantDb.run(command.tenantId, (tx) => tx.outboxEvent.update({ where: { id: command.outboxId }, data: { availableAt: at } }));
+  }
+
+  // ── sweeps ──
+
+  findStalePending(input: { before: Date; limit: number }): Promise<StalePendingPayment[]> {
+    // SystemDb (D-107): read-only, by state and age (index payments(status, created_at)). Every change that
+    // follows goes through TenantDb and only applies if the payment is still PENDING.
+    return this.systemDb.run((tx) =>
+      tx.payment
+        .findMany({
+          where: { status: 'PENDING', createdAt: { lt: input.before } },
+          orderBy: { createdAt: 'asc' },
+          take: input.limit,
+          select: { id: true, tenantId: true, orderId: true, createdAt: true },
+        })
+        .then((rows) => rows.map((r) => ({ tenantId: r.tenantId, paymentId: r.id, orderId: r.orderId, createdAt: r.createdAt }))),
+    );
+  }
+
+  async purgeWebhookEvents(before: Date): Promise<number> {
+    // SystemDb (D-109): webhook_events has no tenant and no RLS. Only processed events: an unprocessed one
+    // is a webhook we failed to act on, kept for whoever looks into it.
+    const { count } = await this.systemDb.run((tx) =>
+      tx.webhookEvent.deleteMany({ where: { processedAt: { not: null }, receivedAt: { lt: before } } }),
+    );
+    return count;
   }
 }

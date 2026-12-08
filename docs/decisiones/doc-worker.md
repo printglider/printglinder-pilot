@@ -95,5 +95,5 @@ Se ejecuta con *type stripping* de Node, como los paquetes (D-046): sin paso de 
 |---|---|---|
 | Rol IAM del worker: leer `quarantine`, escribir `clean`, nada más; *security group* sin salida a internet | Architect | Terraform |
 | ¿Antivirus (ClamAV) además del saneado? | Tech lead | `process-document.ts` y un contenedor nuevo |
-| Avisar al cliente si el worker está caído (pedido atascado en `PROCESSING`) | Tech lead | Barridos del bloque 5 |
+| Avisar al cliente si el worker está caído (pedido atascado en `PROCESSING`) | Tech lead | Hoy el equipo lo ve en el informe de atención (D-108); el cliente, sin aviso |
 | Aceptar HEIC o documentos de Office | Tech lead (negocio) | D-082, D-084 |

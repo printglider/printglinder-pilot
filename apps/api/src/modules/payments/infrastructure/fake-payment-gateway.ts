@@ -4,6 +4,7 @@ import {
   PaymentProviderUnavailableError,
   type AuthorizeRequest,
   type AuthorizeResult,
+  type LookupResult,
   type PaymentGateway,
   type PaymentWebhookEvent,
   type SettleRequest,
@@ -17,8 +18,13 @@ export const FAKE_TOKENS = {
   OK: 'fake-ok',
   DECLINED: 'fake-declined',
   INSUFFICIENT_FUNDS: 'fake-insufficient-funds',
-  /** The provider does not answer: the payment stays PENDING (D-100). */
+  /** The provider does not answer: the payment stays PENDING (D-100). It never authorized anything. */
   UNAVAILABLE: 'fake-unavailable',
+  /**
+   * The provider authorizes the card but the answer is lost (timeout): the payment stays PENDING until the
+   * webhook or the PENDING sweep finds the authorization (D-107).
+   */
+  LOST_ANSWER: 'fake-lost-answer',
 } as const;
 
 export const FAKE_SIGNATURE_HEADER = 'x-fake-signature';
@@ -45,19 +51,36 @@ export function signFakeWebhook(secret: string, rawBody: string | Buffer): strin
  */
 export class FakePaymentGateway implements PaymentGateway {
   readonly provider = 'FAKE' as const;
+  /** What "the provider" remembers, by idempotency key, for lookup(). In memory: lost on restart. */
+  private readonly seen = new Map<string, LookupResult>();
 
   constructor(private readonly webhookSecret: string) {}
 
   async authorize(request: AuthorizeRequest): Promise<AuthorizeResult> {
+    const result = this.decide(request);
+    if (result) this.seen.set(request.idempotencyKey, result);
+    if (!result || request.sourceToken === FAKE_TOKENS.LOST_ANSWER) {
+      throw new PaymentProviderUnavailableError('fake provider: simulated timeout');
+    }
+    return result;
+  }
+
+  async lookup(request: { idempotencyKey: string; referenceId: string }): Promise<LookupResult> {
+    return this.seen.get(request.idempotencyKey) ?? { outcome: 'NOT_FOUND' };
+  }
+
+  /** Null: the provider never got the request. */
+  private decide(request: AuthorizeRequest): AuthorizeResult | null {
     switch (request.sourceToken) {
       case FAKE_TOKENS.OK:
+      case FAKE_TOKENS.LOST_ANSWER:
         return { outcome: 'AUTHORIZED', providerPaymentId: `fake_${request.idempotencyKey}` };
       case FAKE_TOKENS.DECLINED:
         return { outcome: 'DECLINED', code: 'CARD_DECLINED' };
       case FAKE_TOKENS.INSUFFICIENT_FUNDS:
         return { outcome: 'DECLINED', code: 'INSUFFICIENT_FUNDS' };
       case FAKE_TOKENS.UNAVAILABLE:
-        throw new PaymentProviderUnavailableError('fake provider: simulated timeout');
+        return null;
       default:
         return { outcome: 'DECLINED', code: 'INVALID_SOURCE' };
     }

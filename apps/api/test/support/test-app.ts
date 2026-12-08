@@ -84,6 +84,9 @@ export async function createTestApp(
         FAKE_PAYMENTS_WEBHOOK_SECRET: TEST_WEBHOOK_SECRET,
         // The settlement relay never fires on its own during a run: tests call SettlementRelay.tick().
         PAYMENT_RELAY_INTERVAL_SECONDS: '3600',
+        // Same for the sweeps (D-105): tests call the use cases or SweepScheduler.*.tick().
+        SWEEP_INTERVAL_SECONDS: '3600',
+        HOUSEKEEPING_INTERVAL_SECONDS: '86400',
         ...options.env,
       }),
     );

@@ -177,6 +177,8 @@ La migración `20261208000000_agent_gateway` (columna `documents.clean_size_byte
 
 La migración `20261209000000_payments` está explicada en `pagos.md`: valor `FAKE` del proveedor (D-099), `payments.request_key` único por pedido, que sustituye al índice `payments(order_id)` (D-100), y `outbox_events.available_at` (D-101). Por ahora los pagos no usan `idempotency_keys` (motivo en D-100).
 
+La migración `20261210000000_sweeps` añade el índice `payments(status, created_at)` para el barrido de pagos `PENDING` (D-107, en `barridos.md`).
+
 ## Pendientes
 
 | Tema | Quién decide | Dónde impacta |

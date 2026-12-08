@@ -112,6 +112,21 @@ export interface PaymentRepository {
   dropSettlement(command: SettlementCommand, now: Date): Promise<void>;
 
   retrySettlementAt(command: SettlementCommand, at: Date): Promise<void>;
+
+  // ── sweeps (D-107, D-109) ──
+
+  /** SystemDb: PENDING payments of every shop created before `before`, oldest first. */
+  findStalePending(input: { before: Date; limit: number }): Promise<StalePendingPayment[]>;
+
+  /** SystemDb: deletes processed webhook events received before `before`. Returns how many. */
+  purgeWebhookEvents(before: Date): Promise<number>;
+}
+
+export interface StalePendingPayment {
+  readonly tenantId: string;
+  readonly paymentId: string;
+  readonly orderId: string;
+  readonly createdAt: Date;
 }
 
 export const PAYMENT_REPOSITORY = Symbol('PAYMENT_REPOSITORY');
