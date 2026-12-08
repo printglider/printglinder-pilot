@@ -151,7 +151,7 @@ Aún no están creados. Cuando se creen (el flujo completo, paso a paso, está e
 - **CORS:** la API solo acepta llamadas de navegador desde `localhost:3001` (checkout) y `localhost:3002` (admin) en local (D-076). Si usas otro puerto, el navegador bloqueará las llamadas. Los métodos permitidos salen de la tabla del contrato (`GET`, `POST`, `PUT`, `PATCH`) (D-124).
 - **Autenticación:**
   - checkout: el token del pedido va en `Authorization: Bearer <accessToken>`; se recibe **una sola vez** al crear el pedido (D-061). Se guarda en `sessionStorage` con una clave por pedido (por ejemplo `selfprint:order:<orderId>`): una recarga sigue donde estaba y al cerrar la pestaña desaparece (D-127). Nunca en `localStorage` ni en la URL;
-  - admin: Bearer token del proveedor de login (Clerk o Better Auth, **pendiente**). Sin cookies entre dominios.
+  - admin: `Authorization: Bearer <token del login>`. En producción, Clerk (D-111), que se conecta antes del primer despliegue (`docs/antes-de-produccion.md`); en local, `fake-admin:<auth_provider_id>`. Sin cookies entre dominios.
 - **Decisión por `code`, nunca por el texto:** todo error es `ApiError = { code, message?, issues?, declineCode? }` (D-123). La interfaz decide según `code` (`QR_REVOKED`, `PRINTER_NOT_ACCEPTING_ORDERS`, `CONCURRENT_UPDATE`…), con un `switch` sobre `ErrorCodeOf<'ruta'>` y siempre un caso por defecto para los genéricos (`NOT_FOUND`, `VALIDATION_FAILED`, `PAYLOAD_TOO_LARGE`, `INTERNAL_ERROR`). `message` nunca se muestra al usuario.
 - **El checkout es para móviles con 4G en una tienda:** ligero, sin librerías pesadas y accesible.
 
