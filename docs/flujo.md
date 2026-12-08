@@ -62,7 +62,7 @@ Por qué el worker y no el navegador ni la API:
 | # | Sentido | Qué | Estado |
 |---|---|---|---|
 | 20 | API → Proveedor | Completo: **captura**. Cancelado, caducado o rechazado: **anula**. Parcial o resultado desconocido: el dinero queda retenido y decide una persona de la tienda (admin, bloque 6). La orden se guarda en la outbox con el cambio del pedido y la ejecuta el relay, con reintentos | Hecho con el proveedor falso (D-101) |
-| 21 | API → Email | Aviso a la tienda (y recibo al cliente, si se decide) | Por hacer (bloque 5) |
+| 21 | API → Email | Aviso a la tienda (y recibo al cliente, si se decide) | Fase 2 (D-105). En el MVP, la tienda ve en el admin los pedidos que necesitan a una persona; el recibo lo puede mandar el proveedor de pago |
 | 22 | API → Checkout | Estado final, por el mismo polling del paso 8 | El endpoint existe |
 
 ## 6. Comunicaciones permanentes
@@ -79,13 +79,13 @@ Por qué el worker y no el navegador ni la API:
 | Trabajo | Cuándo | Paso |
 |---|---|---|
 | `process-document` (doc-worker) | Al terminar la subida | 6–7 |
-| Publicador del outbox | Tras cada cambio de estado que deba avisar a alguien | 21 |
+| Publicador del outbox general | Tras cada cambio de estado que deba avisar a alguien | 21. Fase 2 (D-105) |
 | `dispatch-job` | Pago autorizado | 16. Hecho: lo entrega el gateway (D-096), sin cola |
 | `SettlementRelay`: captura y anulación | Cada 5 s, lo que haya en la outbox; reintentos con espera creciente | 20. Hecho (D-101) |
-| `send-email` | Pedido terminado o que necesita atención | 21 |
-| Barridos periódicos | Precios caducados → `EXPIRED`; autorizaciones a punto de caducar; trabajos atascados; conectores sin heartbeat | Continuo |
+| `send-email` | Pedido terminado o que necesita atención | 21. Fase 2 (D-105) |
+| Barridos periódicos | Precios caducados → `EXPIRED`; pagos `PENDING` sin resolver; autorizaciones a punto de caducar; trabajos atascados; limpieza de `webhook_events` y `DRAFT`. Conectores sin heartbeat: hecho (D-092) | Bloque 5 (D-105): temporizadores en la API, como el relay |
 
-Propuesta, no decidida: **pg-boss**, una cola sobre el mismo Postgres.
+**pg-boss** (una cola sobre el mismo Postgres) queda para la fase 2 (D-105).
 
 ## 8. Orden de construcción
 
@@ -93,8 +93,8 @@ Propuesta, no decidida: **pg-boss**, una cola sobre el mismo Postgres.
 2. **Subida de archivos y doc-worker**: hecho (D-080 a D-088).
 3. **Gateway del conector**: hecho (D-090 a D-098). La impresora simulada y el conector quedan para el vibe coder.
 4. **Pagos**: hecho con el proveedor falso (D-099 a D-104). Falta el proveedor real (Square o Stripe).
-5. Outbox, cola y emails. La outbox ya existe para la captura y la anulación (D-101): este bloque la generaliza.
-6. API del admin.
+5. **Barridos periódicos** (D-105). La outbox general, pg-boss y los emails pasan a la fase 2.
+6. API del admin, con la lista de pedidos que necesitan a una persona (sustituye a los emails en el MVP).
 
 ## Pendientes de este flujo
 
@@ -102,4 +102,3 @@ Propuesta, no decidida: **pg-boss**, una cola sobre el mismo Postgres.
 |---|---|
 | ¿Recibo por email al cliente? | Tech lead (negocio) |
 | Polling o SSE para el estado del pedido en el checkout | Tech lead + vibe coder |
-| pg-boss como cola | Tech lead |

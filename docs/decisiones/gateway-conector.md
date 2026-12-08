@@ -156,6 +156,6 @@ Tests: `test/agents.e2e.test.ts` (con WebSocket real) y los unitarios junto a ca
 |---|---|---|
 | Limitar intentos en `POST /agent/v1/pair` | Tech lead + architect | `main.ts` o WAF (junto con `/q/:token`) |
 | Cerrar el socket de un conector al revocarlo | Tech lead | Admin (bloque 6) + `WsAgentGateway` |
-| Avisar a una persona de los `CONFLICT` y de los pedidos `NEEDS_ATTENTION` | Tech lead | Outbox (bloque 5) |
+| Avisar a una persona de los `CONFLICT` y de los pedidos `NEEDS_ATTENTION` | Tech lead | Admin (bloque 6); email en la fase 2 (D-105) |
 | Balanceador con WebSocket e *idle timeout* > heartbeat | Architect | Terraform (ALB) |
 | `job.cancel`: cancelar un pedido `QUEUED` antes de que se imprima | Tech lead (negocio) | Ya en Pendientes de `domain.md` |

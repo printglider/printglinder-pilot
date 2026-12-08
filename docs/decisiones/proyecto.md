@@ -260,6 +260,43 @@
 - **Objetivo:** que el conector se construya contra el contrato y contra la API en Docker, sin depender de una impresora física (impresora IPP simulada en el bloque 3).
 - **Si cambia el requisito:** actualizar la tabla de equipo en `AGENTS.md`.
 
+### D-105 · Bloque 5 recortado para el MVP: solo barridos; outbox general, cola y emails a la fase 2
+- **Qué:** el bloque 5 deja de ser "outbox, cola y emails". En el MVP solo incluye los **barridos periódicos**:
+  - presupuestos vencidos → `EXPIRED`;
+  - pagos `PENDING` que nadie resolvió → preguntar al proveedor;
+  - autorizaciones a punto de caducar en pedidos `NEEDS_ATTENTION` o `PARTIAL`;
+  - trabajos atascados (en `PROCESSING` o sin respuesta del conector);
+  - limpieza de `webhook_events` antiguos y de pedidos `DRAFT` abandonados.
+
+  Pasan a la **fase 2**: la outbox general (para más que capturar y anular), pg-boss y los emails a la tienda y al cliente.
+- **Dónde:** el plan de `docs/flujo.md` (paso 21, trabajos en segundo plano y orden de construcción) y los Pendientes de `pagos.md`, `gateway-conector.md` y `api.md`. Todavía no hay código.
+- **Por qué:**
+  - **la cola no hace falta todavía:**
+    - el doc-worker ya tiene su cola en Postgres (D-083);
+    - los trabajos van a la impresora directamente por el WebSocket (D-096);
+    - captura y anulación ya pasan por la outbox mínima (D-101);
+  - **sin emails, nada más usa la outbox**, así que generalizarla ahora sería trabajo sin cliente;
+  - **el recibo al cliente lo puede mandar el proveedor de pago** (Square y Stripe lo hacen);
+  - **los barridos sí hacen falta:** protegen el dinero retenido y evitan pedidos atascados para siempre.
+- **Qué cubre el hueco de los emails:** el admin (bloque 6) mostrará los pedidos que necesitan a una persona:
+  - `NEEDS_ATTENTION`, `PARTIAL` y `CONFLICT`;
+  - comandos de la outbox que agotaron los 12 intentos (D-101);
+  - autorizaciones cerca de caducar.
+
+  Es un contador visible al entrar, más el log.
+- **Riesgo aceptado:** si nadie abre el admin, una autorización puede caducar (Square ~6 días, Stripe 7) y ese dinero se pierde. En el piloto hay una sola tienda y la vigilamos de cerca.
+- **Cómo corren los barridos:** igual que el `SettlementRelay` (D-101):
+  - un temporizador dentro del proceso de la API que despierta cada cierto tiempo y lanza una consulta pequeña con índice. Si no hay nada, termina;
+  - mientras espera no usa CPU: el temporizador es una entrada en el bucle de eventos de Node, no un hilo dando vueltas;
+  - con varias instancias de la API, todas lo ejecutan. Por eso cada barrido debe ser idempotente o reclamar filas con `FOR UPDATE SKIP LOCKED`, como el relay.
+- **Alternativa descartada:**
+  - **pg-boss ya:** aporta reintentos y planificación, pero añade una dependencia y tablas propias para unos pocos barridos que caben en un temporizador;
+  - **EventBridge + Lambda o `pg_cron`:** sacan el reloj fuera de la API, pero añaden infraestructura que hoy no se justifica. Se reconsidera si hay muchas instancias o barridos pesados.
+- **Si cambia el requisito:**
+  - si la tienda necesita avisos fuera del admin: fase 2, outbox general + `send-email`, o un canal más simple (SMS o Slack) por la misma outbox;
+  - si los barridos crecen o tardan: moverlos a un proceso propio o a pg-boss sin cambiar sus casos de uso.
+- **Concepto:** **YAGNI** (no construir lo que aún no tiene quien lo use) y **polling barato**. Una consulta por índice cada minuto cuesta mucho menos que mantener una cola, siempre que el trabajo sea pequeño y pueda repetirse sin daño.
+
 ## Pendientes
 - **Confirmar D-070 con el architect** (Architect): topología de despliegue, región `us-east-1` y entornos `staging`/`prod`.
 - **Contratar Vercel Pro** (Tech lead): necesario para uso comercial; revisar precios.
