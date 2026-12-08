@@ -62,7 +62,7 @@ Por qué el worker y no el navegador ni la API:
 | # | Sentido | Qué | Estado |
 |---|---|---|---|
 | 20 | API → Proveedor | Completo: **captura**. Cancelado, caducado o rechazado: **anula**. Parcial o resultado desconocido: el dinero queda retenido y decide una persona de la tienda desde el admin (D-113). La orden se guarda en la outbox con el cambio del pedido y la ejecuta el relay, con reintentos | Hecho con el proveedor falso (D-101) |
-| 21 | API → Email | Aviso a la tienda (y recibo al cliente, si se decide) | Fase 2 (D-105). En el MVP, la tienda ve en el admin los pedidos que necesitan a una persona; el recibo lo puede mandar el proveedor de pago |
+| 21 | — | Avisar del resultado | Sin emails (D-128). La tienda lo ve en el admin (D-114) y en el informe de cada hora del log (D-108). El cliente ve el código corto al pagar; si se quiere un recibo, lo puede mandar el proveedor de pago |
 | 22 | API → Checkout | Estado final del pedido | Fuera del MVP (D-126): tras el 202 del pago, el checkout muestra el código corto y no consulta más. Si se quiere, `GET /orders/:id` ya lo da |
 
 ## 6. Comunicaciones permanentes
@@ -81,10 +81,9 @@ Por qué el worker y no el navegador ni la API:
 | Trabajo | Cuándo | Paso |
 |---|---|---|
 | `process-document` (doc-worker) | Al terminar la subida | 6–7 |
-| Publicador del outbox general | Tras cada cambio de estado que deba avisar a alguien | 21. Fase 2 (D-105) |
+| Publicador del outbox general | Tras cada cambio de estado que deba avisar a alguien | Fase 2 (D-105). Sin emails (D-128), hoy no tendría a quién avisar |
 | `dispatch-job` | Pago autorizado | 16. Hecho: lo entrega el gateway (D-096), sin cola |
 | `SettlementRelay`: captura y anulación | Cada 5 s, lo que haya en la outbox; reintentos con espera creciente | 20. Hecho (D-101) |
-| `send-email` | Pedido terminado o que necesita atención | 21. Fase 2 (D-105) |
 | Barridos periódicos | Cada minuto: pagos `PENDING` sin resolver (D-107) y pedidos abandonados 24 h → `CANCELLED`/`EXPIRED` (D-106). Cada hora: informe de lo que necesita a una persona (D-108) y limpieza de `webhook_events` (D-109). Conectores sin heartbeat: D-092 | Hecho (D-110): `PeriodicTask` dentro de la API |
 
 **pg-boss** (una cola sobre el mismo Postgres) queda para la fase 2 (D-105).
@@ -95,7 +94,7 @@ Por qué el worker y no el navegador ni la API:
 2. **Subida de archivos y doc-worker**: hecho (D-080 a D-088).
 3. **Gateway del conector**: hecho (D-090 a D-098). La impresora simulada y el conector quedan para el vibe coder.
 4. **Pagos**: hecho con el proveedor falso (D-099 a D-104). Falta el proveedor real (Square o Stripe).
-5. **Barridos periódicos**: hecho (D-105 a D-110). La outbox general, pg-boss y los emails pasan a la fase 2.
+5. **Barridos periódicos**: hecho (D-105 a D-110). La outbox general y pg-boss pasan a la fase 2; los emails salen del plan (D-128).
 6. API del admin: hecho.
    - **6a** (D-111 a D-114): login detrás de una interfaz, acceso por tienda, lo que necesita a una persona y resolverlo.
    - **6b** (D-115 a D-120): roles, tienda, ubicaciones, impresoras, precios, QR y conectores.
@@ -105,5 +104,5 @@ Por qué el worker y no el navegador ni la API:
 
 | Tema | Quién decide |
 |---|---|
-| ¿Recibo por email al cliente? | Tech lead (negocio) |
+| ~~¿Recibo por email al cliente?~~ Decidido: el MVP no envía emails; si se quiere un recibo, lo puede mandar el proveedor de pago (D-128) | — |
 | ~~Polling o SSE para el estado del pedido en el checkout~~ Decidido: consultas solo mientras se revisa el archivo; nada tras el pago (D-126) | — |

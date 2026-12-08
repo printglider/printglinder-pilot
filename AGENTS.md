@@ -13,7 +13,7 @@ SaaS de autoservicio de impresión. Piloto en Florida (USA); MVP a mediados de f
 3. Ve el precio y paga: se **autoriza** la tarjeta.
 4. Un conector instalado en la tienda imprime por IPP.
 5. Si sale bien, se **captura** el cobro; si no, una persona decide.
-6. La tienda recibe un email con el resultado.
+6. La tienda ve en el admin los pedidos que necesitan a una persona. El MVP no envía emails (D-128).
 
 **Equipo:**
 
@@ -26,7 +26,7 @@ SaaS de autoservicio de impresión. Piloto en Florida (USA); MVP a mediados de f
 ## 2. Antes de escribir código: lee esto
 
 - **`docs/flujo.md`** describe el flujo completo de un pedido: quién habla con quién, en qué sentido, y qué está hecho y qué no.
-- **`docs/decisiones/`** es la memoria técnica del proyecto. Cada decisión (D-001…D-127+) explica qué, dónde, por qué y **qué tocar si cambia el requisito**.
+- **`docs/decisiones/`** es la memoria técnica del proyecto. Cada decisión (D-001…D-128+) explica qué, dónde, por qué y **qué tocar si cambia el requisito**.
   - Antes de cambiar algo, busca su decisión: `grep -rn "D-0" docs/decisiones` o busca por nombre de archivo.
   - Empieza por `README.md`, que tiene el índice, y luego el archivo del área que vas a tocar.
 - **`packages/edge-protocol/PROTOCOL.md`** describe cómo hablan la API y el conector de la tienda.

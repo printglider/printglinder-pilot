@@ -179,6 +179,6 @@ SettlementRelay (cada 5 s) ── proveedor.capture(clave = id del comando) ─�
 | Square o Stripe. **Bloquea producción** (D-099) | Tech lead (negocio) | Adaptador nuevo de `PaymentGateway` |
 | Ventana de la autorización (Square ~6 días, Stripe 7): avisar o anular antes de que caduque un pedido en `NEEDS_ATTENTION` o `PARTIAL` | Tech lead (negocio) | Hoy solo aviso en el log (D-108); admin (bloque 6) |
 | Resolver `PARTIAL` y `NEEDS_ATTENTION`: capturar todo, una parte o anular | Tech lead (negocio) | Admin (bloque 6) + `enqueueSettlementCommand` con importe |
-| Avisar de los comandos que agotan los 12 intentos | Tech lead | Hoy en el log (D-108); admin (bloque 6); email en la fase 2 |
+| Avisar de los comandos que agotan los 12 intentos | Tech lead | Hoy en el log (D-108); admin (bloque 6). Sin emails (D-128) |
 | Cómo sabe el checkout qué SDK cargar (proveedor e id público de la app) | Tech lead + vibe coder | `GET /q/:token` |
 | Reembolsos (`CAPTURED` → `REFUNDED`) | Tech lead (negocio) | Admin (bloque 6) |

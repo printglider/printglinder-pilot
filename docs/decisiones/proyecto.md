@@ -297,6 +297,32 @@
   - si la tienda necesita avisos fuera del admin: fase 2, outbox general + `send-email`, o un canal más simple (SMS o Slack) por la misma outbox;
   - si los barridos crecen o tardan: moverlos a un proceso propio o a pg-boss sin cambiar sus casos de uso.
 - **Concepto:** **YAGNI** (no construir lo que aún no tiene quien lo use) y **polling barato**. Una consulta por índice cada minuto cuesta mucho menos que mantener una cola, siempre que el trabajo sea pequeño y pueda repetirse sin daño.
+- **Ampliada por D-128:** los emails dejan de estar en la fase 2: salen del plan. La outbox general y pg-boss siguen en la fase 2.
+
+### D-128 · El MVP no envía emails
+- **Qué:** el MVP no manda ningún email, ni a la tienda ni al cliente. No hay proveedor de email, ni trabajo `send-email`, ni plantillas.
+
+  D-105 los dejaba para la fase 2. Ahora quedan **fuera del plan**: si algún día hacen falta, se decide de nuevo.
+- **Cómo se entera cada uno:**
+  - **la tienda:** en el admin, con el contador de lo que necesita a una persona (D-114) y el detalle de cada pedido. Además, el informe de cada hora en el log (D-108);
+  - **el cliente:** al pagar, el checkout le muestra el código corto (D-126). Si se quiere un recibo, lo puede mandar el proveedor de pago (Square y Stripe lo hacen), sin código nuestro.
+- **Qué se queda:** el campo `notificationEmail` de la tienda (D-116). Es su dirección de contacto; en el MVP nada le envía correos.
+- **Dónde:**
+  - `AGENTS.md`: paso 6 del flujo;
+  - `docs/flujo.md`: paso 21, trabajos en segundo plano, orden de construcción y Pendientes;
+  - los Pendientes de `pagos.md` y `gateway-conector.md`;
+  - el Plan MVP.
+
+  No hay código que cambiar: nunca se escribió.
+- **Por qué:**
+  - **el admin ya cubre los avisos que importan** (D-105, D-114);
+  - **un proveedor de email es trabajo que no acerca el piloto:** dominio verificado (SPF y DKIM), plantillas, rebotes y bajas;
+  - **con una sola tienda en el piloto**, la vigilamos de cerca (el riesgo aceptado de D-105).
+- **Alternativa descartada:** dejarlos en la fase 2 por defecto. Así parecería que están planificados, y nadie los ha pedido.
+- **Si cambia el requisito:**
+  - si la tienda necesita avisos fuera del admin, mirar antes algo más simple que el email (SMS, Slack o una notificación push), enviado por la outbox (D-101);
+  - si se quiere mandar al cliente un enlace de seguimiento, el token va en el fragmento de la URL (D-061).
+- **Concepto:** **YAGNI**. Quitarlo del plan, y no solo aplazarlo, evita que alguien lo construya porque "estaba en la fase 2".
 
 ## Pendientes
 - **Confirmar D-070 con el architect** (Architect): topología de despliegue, región `us-east-1` y entornos `staging`/`prod`.
