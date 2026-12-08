@@ -66,6 +66,8 @@ export class PrismaOrderRepository implements OrderRepository {
           document: {
             select: { originalFilename: true, pageCount: true, scanStatus: true, rejectReason: true, previewCount: true, uploadedAt: true },
           },
+          // The latest attempt is the one the customer cares about (a declined card, then a good one).
+          payments: { orderBy: { createdAt: 'desc' }, take: 1, select: { status: true, failureCode: true } },
         },
       });
       if (!o) return null;
@@ -99,6 +101,7 @@ export class PrismaOrderRepository implements OrderRepository {
               expiresAt: o.quoteExpiresAt!,
             }
           : null,
+        payment: o.payments[0] ?? null,
       };
     });
   }

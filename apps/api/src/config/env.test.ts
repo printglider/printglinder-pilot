@@ -23,10 +23,10 @@ describe('CORS_ORIGINS', () => {
 });
 
 describe('edge agent settings', () => {
-  it('defaults to the local WebSocket URL and dev endpoints off', () => {
+  it('defaults to the local WebSocket URL and the fake payment provider', () => {
     const env = loadEnv(base);
     expect(env.AGENT_WS_URL).toBe('ws://localhost:3000/agent/v1');
-    expect(env.DEV_ENDPOINTS).toBe(false);
+    expect(env.PAYMENT_PROVIDER).toBe('fake');
   });
 
   it('requires the system database URL', () => {
@@ -34,10 +34,10 @@ describe('edge agent settings', () => {
     expect(() => loadEnv(withoutSystem)).toThrow(/SYSTEM_DATABASE_URL/);
   });
 
-  it('refuses dev endpoints and a plain ws:// URL in production', () => {
+  it('refuses the fake payment provider and a plain ws:// URL in production', () => {
     const prod = { ...base, NODE_ENV: 'production', SALES_TAX_BPS: '700' };
-    expect(() => loadEnv({ ...prod, DEV_ENDPOINTS: 'true', AGENT_WS_URL: 'wss://api.example.com/agent/v1' })).toThrow(/DEV_ENDPOINTS/);
+    // Until Square or Stripe is wired (D-099), production cannot start at all: on purpose.
+    expect(() => loadEnv({ ...prod, AGENT_WS_URL: 'wss://api.example.com/agent/v1' })).toThrow(/PAYMENT_PROVIDER/);
     expect(() => loadEnv(prod)).toThrow(/AGENT_WS_URL/);
-    expect(loadEnv({ ...prod, AGENT_WS_URL: 'wss://api.example.com/agent/v1' }).DEV_ENDPOINTS).toBe(false);
   });
 });

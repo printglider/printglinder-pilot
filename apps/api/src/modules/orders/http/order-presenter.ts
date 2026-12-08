@@ -29,6 +29,11 @@ export interface OrderResponse {
     totalCents: number;
     expiresAt: string;
   } | null;
+  /**
+   * Latest payment attempt (D-104): PENDING (outcome unknown, retry with the same key), AUTHORIZED (held),
+   * CAPTURED (charged), VOIDED (released, nothing charged), FAILED (declined; `failureCode` says why).
+   */
+  payment: { status: string; failureCode: string | null } | null;
 }
 
 /** Turns the read model into the HTTP response, signing preview URLs on the way out (D-086). */
@@ -62,6 +67,7 @@ export class OrderPresenter {
         totalCents: o.quote.total,
         expiresAt: o.quote.expiresAt.toISOString(),
       },
+      payment: o.payment,
     };
   }
 }

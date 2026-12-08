@@ -97,7 +97,7 @@ With the backend running (`docker compose up -d --build --wait`, see the repo RE
 
 1. `docker compose logs setup` prints a pairing code for the demo shop's connector (valid 15 min). For a new one: `docker compose run --rm -e REPAIR_AGENT=1 setup`.
 2. `POST http://localhost:3000/agent/v1/pair` with that code returns the key and `wsUrl` = `ws://localhost:3000/agent/v1` (plain `ws://` only in local; production is `wss://`).
-3. To get a job: create an order from the QR in the same logs, upload a file, choose options, then `POST /dev/orders/:id/simulate-payment` with the order token. The order goes `QUEUED` and the connector receives `job.dispatch`. The download URL points to `http://localhost:9000` (local S3).
+3. To get a job: create an order from the QR in the same logs, upload a file, choose options, then pay with the fake provider: `POST /orders/:id/payment` with the order token, an `Idempotency-Key` header and `{"sourceToken": "fake-ok"}`. The order goes `QUEUED` and the connector receives `job.dispatch`. The download URL points to `http://localhost:9000` (local S3).
 4. `GET /orders/:id` shows how the order reacts to each event the connector sends.
 
 ## 8. Known limits

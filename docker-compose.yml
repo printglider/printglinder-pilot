@@ -95,12 +95,12 @@ services:
       PORT: "3000"
       # Restricted role: Row Level Security applies (D-047).
       DATABASE_URL: postgresql://selfprint_app:selfprint_app@postgres:5432/selfprint
-      # System role, only to find a connector by its key before the shop is known (D-090).
+      # System role, only for the cross-tenant lookups listed on SystemDb (D-090, D-101, D-103).
       SYSTEM_DATABASE_URL: postgresql://selfprint_system:selfprint_system@postgres:5432/selfprint
       # Connectors on your machine open ws://localhost:3000/agent/v1 (D-096).
       AGENT_WS_URL: ws://localhost:3000/agent/v1
-      # POST /dev/orders/:id/simulate-payment until payments exist (block 4, D-094). Never in production.
-      DEV_ENDPOINTS: "true"
+      # Fake payment provider (D-099): pay with sourceToken "fake-ok", "fake-declined"... Never in production.
+      PAYMENT_PROVIDER: fake
     ports:
       - "3000:3000"
     depends_on:

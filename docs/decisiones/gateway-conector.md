@@ -86,6 +86,8 @@ Tests: `test/agents.e2e.test.ts` (con WebSocket real) y los unitarios junto a ca
 - **Concepto:** el estado del pedido y el trabajo se escriben juntos. Nunca hay un pedido `QUEUED` sin su trabajo, ni al revés.
 
 ### D-094 · Endpoint de desarrollo para simular el pago
+> **Reemplazada por D-099** (bloque 4): el pago real con el proveedor falso hace lo mismo. Se borraron el controller y `DEV_ENDPOINTS`.
+
 - **Qué:**
   - `POST /dev/orders/:id/simulate-payment` (con el token del pedido) llama a `DispatchPrintJob` como si el pago se hubiera autorizado. El actor queda registrado como `dev-simulated-payment`;
   - responde 404 salvo con `DEV_ENDPOINTS=true`, y la API **no arranca** en producción con esa variable activa;

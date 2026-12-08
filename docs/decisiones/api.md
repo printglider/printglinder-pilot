@@ -106,7 +106,7 @@ apps/api/
 - **Dónde:** `src/infrastructure/database/database.module.ts`; `packages/db/src/client.ts`.
 - **Por qué:** RLS solo funciona si **todas** las consultas fijan la tienda. Con un único camino, olvidarlo es imposible.
 - **Objetivo:** que hacer lo correcto sea lo único posible.
-- **Si cambia el requisito:** para el trabajo entre tiendas (webhooks, conectores) se creará un `SystemDb` aparte, con su propia conexión `SYSTEM_DATABASE_URL`, usado solo donde se justifique. **Hecho en D-090** para los conectores.
+- **Si cambia el requisito:** para el trabajo entre tiendas (webhooks, conectores) se creará un `SystemDb` aparte, con su propia conexión `SYSTEM_DATABASE_URL`, usado solo donde se justifique. **Hecho en D-090** para los conectores; ampliado en D-101 y D-103 (outbox y webhooks de pago).
 - **Concepto:** *pit of success*: diseñar la API interna para que el uso correcto sea el más fácil.
 
 ### D-052 · `DomainErrorFilter`: códigos de dominio → HTTP

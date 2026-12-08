@@ -13,8 +13,8 @@ const EnvSchema = z
   DATABASE_URL: z.string().startsWith('postgres'),
   DB_POOL_SIZE: z.coerce.number().int().positive().default(10),
   /**
-   * Connection as the system role (BYPASSRLS), used ONLY to find an edge agent by the hash of its key or
-   * pairing code and for the offline sweep, before any tenant is known (D-090). Everything else uses DATABASE_URL.
+   * Connection as the system role (BYPASSRLS), used ONLY for the cross-tenant lookups listed on SystemDb
+   * (D-090, D-101, D-103). Everything else uses DATABASE_URL.
    */
   SYSTEM_DATABASE_URL: z.string().startsWith('postgres'),
   /** JSON: {"currentKid": 1, "keys": {"1": "<base64, >= 32 bytes>"}} */
@@ -47,13 +47,14 @@ const EnvSchema = z
     /** Validity of the presigned URL the connector downloads the clean PDF with (D-024). */
     AGENT_DOCUMENT_URL_TTL_SECONDS: z.coerce.number().int().min(60).max(86_400).default(900),
     /**
-     * Development-only endpoints, e.g. simulate an authorized payment until block 4 exists (D-094).
-     * Refused in production.
+     * Payment provider (D-099). Only "fake" exists until Square or Stripe is chosen; it is refused in production.
+     * The fake one is driven by card tokens such as "fake-ok" or "fake-declined" (fake-payment-gateway.ts).
      */
-    DEV_ENDPOINTS: z
-      .enum(['true', 'false'])
-      .default('false')
-      .transform((v) => v === 'true'),
+    PAYMENT_PROVIDER: z.enum(['fake']).default('fake'),
+    /** Secret the fake provider signs its webhooks with (HMAC-SHA256). Development and tests only. */
+    FAKE_PAYMENTS_WEBHOOK_SECRET: z.string().min(16).default('fake-payments-webhook-secret-dev'),
+    /** How often the relay captures or voids what the outbox holds (D-101). */
+    PAYMENT_RELAY_INTERVAL_SECONDS: z.coerce.number().int().min(1).max(3600).default(5),
     /**
      * Comma-separated exact origins of the frontends allowed to call the API from a browser (D-076).
      * Empty = no browser origin allowed (fail-closed). Never "*".
@@ -73,8 +74,8 @@ const EnvSchema = z
     if (env.NODE_ENV === 'production' && env.SALES_TAX_BPS === undefined) {
       ctx.addIssue({ code: 'custom', path: ['SALES_TAX_BPS'], message: 'required in production' });
     }
-    if (env.NODE_ENV === 'production' && env.DEV_ENDPOINTS) {
-      ctx.addIssue({ code: 'custom', path: ['DEV_ENDPOINTS'], message: 'must be false in production' });
+    if (env.NODE_ENV === 'production' && env.PAYMENT_PROVIDER === 'fake') {
+      ctx.addIssue({ code: 'custom', path: ['PAYMENT_PROVIDER'], message: 'the fake provider is not allowed in production' });
     }
     if (env.NODE_ENV === 'production' && !env.AGENT_WS_URL.startsWith('wss://')) {
       ctx.addIssue({ code: 'custom', path: ['AGENT_WS_URL'], message: 'must be wss:// in production' });

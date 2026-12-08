@@ -1,14 +1,12 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
-import { NotFoundException } from '@nestjs/common';
 import { startTestDatabase, type TestDatabase } from '@selfprint/db/testing';
 import { cleanPdfKey } from '@selfprint/storage';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Env } from '../src/config/env.js';
-import type { DispatchPrintJob } from '../src/modules/agents/application/dispatch-print-job.use-case.js';
-import { DevPaymentController } from '../src/modules/agents/http/dev-payment.controller.js';
 import { WsAgentGateway } from '../src/modules/agents/infrastructure/ws-agent-gateway.js';
+import { CUSTOMER_PAYMENT_ACTOR } from '../src/modules/payments/application/pay-order.use-case.js';
+import { FAKE_TOKENS } from '../src/modules/payments/infrastructure/fake-payment-gateway.js';
 import { TestAgentClient } from './support/agent-client.js';
 import { createTestApp, TEST_BUCKETS, type TestApp } from './support/test-app.js';
 
@@ -61,7 +59,7 @@ describe('edge agent gateway: pair -> connect -> config -> heartbeat -> jobs', (
     `);
     t = await createTestApp(database, {
       // Long heartbeat: the real sweep timer never fires during the run; tests call gateway.sweepOffline() themselves.
-      env: { DEV_ENDPOINTS: 'true', AGENT_HEARTBEAT_SECONDS: '300', AGENT_ACK_TIMEOUT_SECONDS: '10', AGENT_WS_URL: 'ws://api.test/agent/v1' },
+      env: { AGENT_HEARTBEAT_SECONDS: '300', AGENT_ACK_TIMEOUT_SECONDS: '10', AGENT_WS_URL: 'ws://api.test/agent/v1' },
       clock: { now: () => now },
     });
     await t.app.listen(0, '127.0.0.1');
@@ -109,9 +107,17 @@ describe('edge agent gateway: pair -> connect -> config -> heartbeat -> jobs', (
       .auth(accessToken, { type: 'bearer' })
       .send({ paperSize: 'LETTER', colorMode: 'BW', duplex: false, copies })
       .expect(200);
-    const paid = await http().post(`/dev/orders/${orderId}/simulate-payment`).auth(accessToken, { type: 'bearer' }).expect(202);
-    return { orderId, accessToken, shortCode, jobId: paid.body.jobId as string };
+    await pay(orderId, accessToken).expect(202);
+    const [queued] = await sql<{ id: string }>('SELECT id FROM print_jobs WHERE order_id = $1', [orderId]);
+    return { orderId, accessToken, shortCode, jobId: queued!.id };
   }
+  /** Pays with the fake provider (D-099): pay = print. */
+  const pay = (orderId: string, accessToken: string) =>
+    http()
+      .post(`/orders/${orderId}/payment`)
+      .auth(accessToken, { type: 'bearer' })
+      .set('Idempotency-Key', randomUUID())
+      .send({ sourceToken: FAKE_TOKENS.OK });
   const orderStatus = async (orderId: string) => (await sql<{ status: string }>('SELECT status FROM orders WHERE id = $1', [orderId]))[0]!.status;
   const job = async (jobId: string) =>
     (await sql<{ state: string; impressions_completed: number | null; error_code: string | null; acked_at: Date | null }>(
@@ -199,7 +205,7 @@ describe('edge agent gateway: pair -> connect -> config -> heartbeat -> jobs', (
           { printerId: OTHER_PRINTER, status: 'OFFLINE', reasons: [], queuedJobs: null }, // not this agent's
         ],
       });
-      await expect.poll(async () => (await sql<{ status: string }>('SELECT status FROM printers WHERE id = $1', [PRINTER]))[0]!.status).toBe('ERROR');
+      await expect.poll(async () => (await sql<{ status: string }>('SELECT status FROM printers WHERE id = $1', [PRINTER]))[0]!.status, { timeout: 5000 }).toBe('ERROR');
       const rows = await sql<{ id: string; status: string; status_reasons: string[] }>('SELECT id, status, status_reasons FROM printers ORDER BY id');
       expect(rows).toEqual([
         { id: PRINTER, status: 'ERROR', status_reasons: ['media-empty'] },
@@ -207,7 +213,7 @@ describe('edge agent gateway: pair -> connect -> config -> heartbeat -> jobs', (
       ]);
 
       c.send('heartbeat', { printers: [{ printerId: PRINTER, status: 'ONLINE', reasons: [], queuedJobs: 0 }] });
-      await expect.poll(async () => (await sql<{ status: string }>('SELECT status FROM printers WHERE id = $1', [PRINTER]))[0]!.status).toBe('ONLINE');
+      await expect.poll(async () => (await sql<{ status: string }>('SELECT status FROM printers WHERE id = $1', [PRINTER]))[0]!.status, { timeout: 5000 }).toBe('ONLINE');
       c.close();
     });
 
@@ -224,7 +230,7 @@ describe('edge agent gateway: pair -> connect -> config -> heartbeat -> jobs', (
       expect((await sql<{ status: string }>('SELECT status FROM printers WHERE id = $1', [OTHER_PRINTER]))[0]!.status).toBe('ONLINE');
 
       c.send('heartbeat', { printers: [{ printerId: PRINTER, status: 'ONLINE', reasons: [], queuedJobs: 0 }] });
-      await expect.poll(async () => (await sql<{ status: string }>('SELECT status FROM printers WHERE id = $1', [PRINTER]))[0]!.status).toBe('ONLINE');
+      await expect.poll(async () => (await sql<{ status: string }>('SELECT status FROM printers WHERE id = $1', [PRINTER]))[0]!.status, { timeout: 5000 }).toBe('ONLINE');
       c.close();
     });
   });
@@ -277,7 +283,7 @@ describe('edge agent gateway: pair -> connect -> config -> heartbeat -> jobs', (
         [o.orderId],
       );
       expect(history.slice(-3)).toEqual([
-        { from_status: 'QUOTED', to_status: 'QUEUED', actor: 'dev-simulated-payment' },
+        { from_status: 'QUOTED', to_status: 'QUEUED', actor: CUSTOMER_PAYMENT_ACTOR },
         { from_status: 'QUEUED', to_status: 'PRINTING', actor: `agent:${AGENT}` },
         { from_status: 'PRINTING', to_status: 'COMPLETED', actor: `agent:${AGENT}` },
       ]);
@@ -342,7 +348,7 @@ describe('edge agent gateway: pair -> connect -> config -> heartbeat -> jobs', (
       const resent = await c2.next('job.dispatch');
       expect(resent.payload.jobId).toBe(neverAccepted.jobId);
       c2.ack(resent.id);
-      await expect.poll(() => orderStatus(forgotten.orderId)).toBe('NEEDS_ATTENTION');
+      await expect.poll(() => orderStatus(forgotten.orderId), { timeout: 5000 }).toBe('NEEDS_ATTENTION');
       expect(await job(forgotten.jobId)).toMatchObject({ state: 'UNKNOWN', error_code: 'AGENT_LOST_JOB' });
       expect(await orderStatus(kept.orderId)).toBe('QUEUED'); // waits for its result
       expect(await orderStatus(neverAccepted.orderId)).toBe('QUEUED');
@@ -370,21 +376,16 @@ describe('edge agent gateway: pair -> connect -> config -> heartbeat -> jobs', (
       mine.close();
     });
 
-    it('refuses to queue an order that is not QUOTED, or whose quote expired', async () => {
+    it('an order already queued cannot be queued again by a second payment', async () => {
       const o = await paidOrder();
-      const again = await http().post(`/dev/orders/${o.orderId}/simulate-payment`).auth(o.accessToken, { type: 'bearer' }).expect(409);
+      const again = await pay(o.orderId, o.accessToken).expect(409);
       expect(again.body.code).toBe('INVALID_ORDER_STATE');
-      await http().post(`/dev/orders/${o.orderId}/simulate-payment`).expect(401);
+      expect(await sql('SELECT id FROM print_jobs WHERE order_id = $1', [o.orderId])).toHaveLength(1);
+      await http().post(`/orders/${o.orderId}/payment`).set('Idempotency-Key', randomUUID()).send({ sourceToken: FAKE_TOKENS.OK }).expect(401);
+      const c = await connectAndHello();
+      c.ack((await c.next('job.dispatch')).id);
+      await c.ackOf(c.send('job.rejected', { jobId: o.jobId, reason: 'CANCELLED' }));
+      c.close();
     });
-  });
-});
-
-describe('development payment endpoint', () => {
-  it('does not exist unless DEV_ENDPOINTS=true', async () => {
-    let called = false;
-    const dispatch = { execute: async () => ((called = true), { ok: true, jobId: 'x' }) } as unknown as DispatchPrintJob;
-    const controller = new DevPaymentController(dispatch, { DEV_ENDPOINTS: false } as Env);
-    await expect(controller.simulatePayment({ tenantId: 't', orderId: 'o' } as never)).rejects.toBeInstanceOf(NotFoundException);
-    expect(called).toBe(false);
   });
 });

@@ -97,6 +97,8 @@ enum MemberRole {
 enum PaymentProvider {
   SQUARE
   STRIPE
+  /// Development and tests only; the API refuses it in production (D-099).
+  FAKE
 }
 
 // ───────────── platform (no tenant_id, no RLS) ─────────────
@@ -355,6 +357,8 @@ model Payment {
   platformFeeCents  Int             @map("platform_fee_cents")
   refundedCents     Int             @default(0) @map("refunded_cents")
   failureCode       String?         @map("failure_code")
+  /// The checkout's Idempotency-Key: a retry with the same key resumes this payment instead of charging again (D-100).
+  requestKey        String          @map("request_key")
   authorizedAt      DateTime?       @map("authorized_at") @db.Timestamptz(3)
   capturedAt        DateTime?       @map("captured_at") @db.Timestamptz(3)
   voidedAt          DateTime?       @map("voided_at") @db.Timestamptz(3)
@@ -362,7 +366,7 @@ model Payment {
   updatedAt         DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@unique([provider, providerPaymentId])
-  @@index([orderId])
+  @@unique([orderId, requestKey])
   @@index([tenantId, createdAt(sort: Desc)])
   @@map("payments")
 }
@@ -443,10 +447,12 @@ model OutboxEvent {
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   publishedAt   DateTime? @map("published_at") @db.Timestamptz(3)
   attempts      Int       @default(0)
+  /// Not before this time: backoff after a failure, and a lease while a relay works on it (D-101).
+  availableAt   DateTime  @default(now()) @map("available_at") @db.Timestamptz(3)
 
-  // The publisher polls "WHERE published_at IS NULL ORDER BY created_at". B-tree indexes include NULLs,
+  // The relay polls "WHERE published_at IS NULL AND available_at <= now()". B-tree indexes include NULLs,
   // so this composite index serves that query without a hand-written partial index (which Prisma would see as drift).
-  @@index([publishedAt, createdAt])
+  @@index([publishedAt, availableAt])
   @@map("outbox_events")
 }
 

@@ -1,4 +1,4 @@
-import type { OrderStatus, PriceList, PrintLimits, PrintOptions, Quote } from '@selfprint/domain';
+import type { OrderStatus, PaymentStatus, PriceList, PrintLimits, PrintOptions, Quote } from '@selfprint/domain';
 
 /** The quote frozen on the order. `sheets` is not stored (informative only, D-012). */
 export type StoredQuote = Omit<Quote, 'sheets'> & { readonly expiresAt: Date };
@@ -29,6 +29,8 @@ export interface OrderView {
   readonly document: DocumentView | null;
   readonly options: PrintOptions | null;
   readonly quote: StoredQuote | null;
+  /** Latest payment attempt, if any (D-104). */
+  readonly payment: { readonly status: PaymentStatus; readonly failureCode: string | null } | null;
 }
 
 /** Everything the quote use case needs, loaded in one go. */

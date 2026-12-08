@@ -140,7 +140,7 @@ El esquema está en `packages/db/prisma/schema.prisma` y las migraciones en `pac
   - el outbox evita el clásico "guardé el pedido pero se perdió el email";
   - los webhooks de Square se reintentan y llegan duplicados.
 - **Objetivo:** consistencia entre la base de datos y los efectos externos.
-- **Detalle:** para el outbox se usa el índice `(published_at, created_at)` en lugar de un índice parcial `WHERE published_at IS NULL`. Prisma no sabe expresar índices parciales y los vería como diferencia a borrar en la siguiente migración.
+- **Detalle:** para el outbox se usaba el índice `(published_at, created_at)`; desde D-101 es `(published_at, available_at)`, con la misma idea en lugar de un índice parcial `WHERE published_at IS NULL`. Prisma no sabe expresar índices parciales y los vería como diferencia a borrar en la siguiente migración.
 - **Sin RLS porque:** solo las usan la API y los workers con el rol de sistema, nunca consultas de una tienda.
 - **Concepto:** *transactional outbox*.
 
@@ -174,6 +174,8 @@ El esquema está en `packages/db/prisma/schema.prisma` y las migraciones en `pac
 - **Ampliado (D-090):** incluye el rol `test_system` (`BYPASSRLS`) para probar el código que usa `SystemDb`. Se activa con `SET LOCAL ROLE` dentro de una transacción.
 
 La migración `20261208000000_agent_gateway` (columna `documents.clean_size_bytes`) está explicada en D-095, en `gateway-conector.md`.
+
+La migración `20261209000000_payments` está explicada en `pagos.md`: valor `FAKE` del proveedor (D-099), `payments.request_key` único por pedido, que sustituye al índice `payments(order_id)` (D-100), y `outbox_events.available_at` (D-101). Por ahora los pagos no usan `idempotency_keys` (motivo en D-100).
 
 ## Pendientes
 

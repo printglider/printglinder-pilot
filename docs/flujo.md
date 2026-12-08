@@ -41,17 +41,17 @@ Por qué el worker y no el navegador ni la API:
 | # | Sentido | Qué | Estado |
 |---|---|---|---|
 | 9 | Checkout → API | `PUT /orders/:id/options`. Precio con autoridad, congelado 15 min. Antes, el checkout puede mostrar una vista previa con `quote()` de `@selfprint/domain` | Hecho |
-| 10 | Checkout → Proveedor | El SDK del proveedor convierte la tarjeta en un token en el navegador. **La tarjeta nunca llega a la API** | Por hacer (bloque 4) |
-| 11 | Checkout → API | `POST /orders/:id/payment` con el token y una clave de idempotencia | Por hacer (bloque 4) |
-| 12 | API → Proveedor | **Autoriza** el cargo sin capturarlo. La API responde al checkout | Por hacer (bloque 4) |
-| 13 | Proveedor → API | **Webhook**: confirmación asíncrona; manda sobre lo que diga el navegador | Por hacer (bloque 4) |
+| 10 | Checkout → Proveedor | El SDK del proveedor convierte la tarjeta en un token en el navegador. **La tarjeta nunca llega a la API**. En local, con el proveedor falso, el token es `fake-ok`, `fake-declined`… | Del checkout. Proveedor real (Square o Stripe) sin elegir (D-099) |
+| 11 | Checkout → API | `POST /orders/:id/payment` con `{ sourceToken }` y la cabecera `Idempotency-Key` (una por intento; la misma para reintentar) | Hecho (D-100, D-104) |
+| 12 | API → Proveedor | **Autoriza** el cargo sin capturarlo y, en la misma transacción que lo registra, encola el pedido. Responde 202, 422 (rechazada), 503 (sin respuesta: reintentar con la misma clave) o 409 | Hecho con el proveedor falso (D-099, D-102) |
+| 13 | Proveedor → API | **Webhook** `POST /webhooks/payments/:provider`, firmado: confirmación asíncrona; manda sobre lo que diga el navegador y resuelve los pagos `PENDING` | Hecho con el proveedor falso (D-103) |
 
 ## 4. Impresión
 
 | # | Sentido | Qué | Estado |
 |---|---|---|---|
-| 14 | — | **Pagar = imprimir**: al autorizarse el pago, el pedido va a la impresora sin más pasos. Hasta el bloque 4, `POST /dev/orders/:id/simulate-payment` hace de pago | Decidido (D-093, D-094) |
-| 15 | API | En una transacción: pedido → `QUEUED`, se crea el `PrintJob` (`DISPATCHED`) y el evento del historial. El evento del outbox llega en el bloque 5 | Hecho (D-093) |
+| 14 | — | **Pagar = imprimir**: al autorizarse el pago, el pedido va a la impresora sin más pasos | Hecho (D-093, D-102) |
+| 15 | API | En la transacción del pago autorizado: pedido → `QUEUED`, se crea el `PrintJob` (`DISPATCHED`) y el evento del historial. Si el pedido cambió mientras se autorizaba, no se encola y la autorización se anula | Hecho (D-102) |
 | 16 | API → Conector | `job.dispatch` por WebSocket con una URL prefirmada de descarga, el `sha256` y las opciones | Hecho (D-096). Si el conector no está conectado, el trabajo espera en la base de datos |
 | 17 | Conector → S3 | Descarga con esa URL (el conector **no tiene credenciales de AWS**) y comprueba el `sha256` | Contrato hecho |
 | 18 | Conector → Impresora | IPP Print-Job | Del conector |
@@ -61,7 +61,7 @@ Por qué el worker y no el navegador ni la API:
 
 | # | Sentido | Qué | Estado |
 |---|---|---|---|
-| 20 | API → Proveedor | Completo: **captura**. Parcial: captura proporcional. Rechazado antes de imprimir: **anula**. Resultado desconocido: `NEEDS_ATTENTION`, decide una persona | Reglas hechas (`settlementActionFor`); integración por hacer |
+| 20 | API → Proveedor | Completo: **captura**. Cancelado, caducado o rechazado: **anula**. Parcial o resultado desconocido: el dinero queda retenido y decide una persona de la tienda (admin, bloque 6). La orden se guarda en la outbox con el cambio del pedido y la ejecuta el relay, con reintentos | Hecho con el proveedor falso (D-101) |
 | 21 | API → Email | Aviso a la tienda (y recibo al cliente, si se decide) | Por hacer (bloque 5) |
 | 22 | API → Checkout | Estado final, por el mismo polling del paso 8 | El endpoint existe |
 
@@ -79,9 +79,9 @@ Por qué el worker y no el navegador ni la API:
 | Trabajo | Cuándo | Paso |
 |---|---|---|
 | `process-document` (doc-worker) | Al terminar la subida | 6–7 |
-| Publicador del outbox | Tras cada cambio de estado que deba avisar a alguien | 15, 20, 21 |
-| `dispatch-job` | Pago autorizado | 16 |
-| `capture-payment` / `void-payment` | Al llegar el resultado del conector; reintentos idempotentes | 20 |
+| Publicador del outbox | Tras cada cambio de estado que deba avisar a alguien | 21 |
+| `dispatch-job` | Pago autorizado | 16. Hecho: lo entrega el gateway (D-096), sin cola |
+| `SettlementRelay`: captura y anulación | Cada 5 s, lo que haya en la outbox; reintentos con espera creciente | 20. Hecho (D-101) |
 | `send-email` | Pedido terminado o que necesita atención | 21 |
 | Barridos periódicos | Precios caducados → `EXPIRED`; autorizaciones a punto de caducar; trabajos atascados; conectores sin heartbeat | Continuo |
 
@@ -92,8 +92,8 @@ Propuesta, no decidida: **pg-boss**, una cola sobre el mismo Postgres.
 1. **Entorno Docker** para el equipo (D-072): hecho.
 2. **Subida de archivos y doc-worker**: hecho (D-080 a D-088).
 3. **Gateway del conector**: hecho (D-090 a D-098). La impresora simulada y el conector quedan para el vibe coder.
-4. Pagos (proveedor falso, después Square sandbox) y captura.
-5. Outbox, cola y emails.
+4. **Pagos**: hecho con el proveedor falso (D-099 a D-104). Falta el proveedor real (Square o Stripe).
+5. Outbox, cola y emails. La outbox ya existe para la captura y la anulación (D-101): este bloque la generaliza.
 6. API del admin.
 
 ## Pendientes de este flujo

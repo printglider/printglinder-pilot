@@ -55,6 +55,7 @@ class TestSystemDb extends SystemDb {
 }
 
 export const TEST_BUCKETS = { quarantine: 'test-quarantine', clean: 'test-clean' } as const;
+export const TEST_WEBHOOK_SECRET = 'test-fake-payments-webhook-secret';
 
 export interface TestApp {
   readonly app: INestApplication;
@@ -80,6 +81,9 @@ export async function createTestApp(
         SYSTEM_DATABASE_URL: database.appUrl, // unused: SystemDb is replaced below
         DB_POOL_SIZE: '1', // PGlite serves one connection at a time
         QR_KEYRING: JSON.stringify({ currentKid: 1, keys: { 1: key } }),
+        FAKE_PAYMENTS_WEBHOOK_SECRET: TEST_WEBHOOK_SECRET,
+        // The settlement relay never fires on its own during a run: tests call SettlementRelay.tick().
+        PAYMENT_RELAY_INTERVAL_SECONDS: '3600',
         ...options.env,
       }),
     );
@@ -99,7 +103,7 @@ export async function createTestApp(
   builder = builder.overrideProvider(SystemDb).useFactory({ factory: (db: PrismaClient) => new TestSystemDb(db), inject: [DB] });
   if (options.clock) builder = builder.overrideProvider(CLOCK).useValue(options.clock);
 
-  const app = configureApp((await builder.compile()).createNestApplication());
+  const app = configureApp((await builder.compile()).createNestApplication({ rawBody: true }));
   await app.init();
   return {
     app,

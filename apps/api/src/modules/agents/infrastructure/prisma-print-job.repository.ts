@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
+import type { TenantTx } from '@selfprint/db';
 import type { OrderStatus } from '@selfprint/domain';
 import { TenantDb } from '../../../infrastructure/database/database.module.js';
+import { enqueueSettlement } from '../../payments/infrastructure/settlement-outbox.js';
 import type { AgentIdentity } from '../application/agent.repository.port.js';
 import type {
   DispatchableJob,
@@ -8,6 +10,7 @@ import type {
   JobForEvent,
   JobUpdate,
   PrintJobRepository,
+  QueuePlan,
 } from '../application/print-job.repository.port.js';
 
 const OPEN_STATES = ['DISPATCHED', 'RECEIVED', 'DOWNLOADING', 'SUBMITTED', 'PRINTING'] as const;
@@ -39,48 +42,6 @@ export class PrismaPrintJobRepository implements PrintJobRepository {
         printer: o.printer,
         previousAttempts: o._count.jobs,
       };
-    });
-  }
-
-  queue(input: {
-    tenantId: string;
-    orderId: string;
-    expectedVersion: number;
-    jobId: string;
-    attempt: number;
-    printerId: string;
-    agentId: string;
-    expectedImpressions: number;
-    actor: string;
-  }): Promise<boolean> {
-    return this.tenantDb.run(input.tenantId, async (tx) => {
-      const { count } = await tx.order.updateMany({
-        where: { id: input.orderId, version: input.expectedVersion, status: 'QUOTED' },
-        data: { status: 'QUEUED', version: { increment: 1 } },
-      });
-      if (count === 0) return false;
-      await tx.printJob.create({
-        data: {
-          id: input.jobId,
-          tenantId: input.tenantId,
-          orderId: input.orderId,
-          printerId: input.printerId,
-          agentId: input.agentId,
-          attempt: input.attempt,
-          expectedImpressions: input.expectedImpressions,
-        },
-      });
-      await tx.orderEvent.create({
-        data: {
-          tenantId: input.tenantId,
-          orderId: input.orderId,
-          fromStatus: 'QUOTED',
-          toStatus: 'QUEUED',
-          actor: input.actor,
-          data: { jobId: input.jobId, attempt: input.attempt },
-        },
-      });
-      return true;
     });
   }
 
@@ -166,6 +127,8 @@ export class PrismaPrintJobRepository implements PrintJobRepository {
             data: order.data,
           },
         });
+        // Completed -> capture; anything else that settles the money, in this same transaction (D-101).
+        await enqueueSettlement(tx, agent.tenantId, order.orderId, order.to);
       }
       if (job) {
         const { count } = await tx.printJob.updateMany({
@@ -191,3 +154,38 @@ export class PrismaPrintJobRepository implements PrintJobRepository {
 }
 
 class JobChangedError extends Error {}
+
+/**
+ * Step 15 of docs/flujo.md inside the caller's transaction: order QUOTED -> QUEUED (optimistic lock), a new
+ * print_jobs row (DISPATCHED) and the history entry. False, with nothing written, if the order changed since
+ * the plan was made. The payment flow calls it in the same transaction that marks the payment AUTHORIZED (D-102).
+ */
+export async function queueOrderInTx(tx: TenantTx, plan: QueuePlan, actor: string): Promise<boolean> {
+  const { count } = await tx.order.updateMany({
+    where: { id: plan.orderId, version: plan.expectedVersion, status: 'QUOTED' },
+    data: { status: 'QUEUED', version: { increment: 1 } },
+  });
+  if (count === 0) return false;
+  await tx.printJob.create({
+    data: {
+      id: plan.jobId,
+      tenantId: plan.tenantId,
+      orderId: plan.orderId,
+      printerId: plan.printerId,
+      agentId: plan.agentId,
+      attempt: plan.attempt,
+      expectedImpressions: plan.expectedImpressions,
+    },
+  });
+  await tx.orderEvent.create({
+    data: {
+      tenantId: plan.tenantId,
+      orderId: plan.orderId,
+      fromStatus: 'QUOTED',
+      toStatus: 'QUEUED',
+      actor,
+      data: { jobId: plan.jobId, attempt: plan.attempt },
+    },
+  });
+  return true;
+}

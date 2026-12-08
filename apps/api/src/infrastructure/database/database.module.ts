@@ -23,8 +23,11 @@ export class TenantDb {
  * Cross-tenant access through the system role (BYPASSRLS), D-090.
  * Allowed uses, and nothing else:
  *   - find an edge agent by the hash of its key or pairing code (the tenant is not known yet);
- *   - the periodic sweep that marks printers of silent agents OFFLINE.
- * Every query here must filter by a unique hash or id: there is no RLS to catch a missing filter.
+ *   - the periodic sweep that marks printers of silent agents OFFLINE;
+ *   - find the tenant of a payment named by a webhook, and deduplicate webhooks (D-103);
+ *   - claim settlement commands from the outbox, which holds every shop's (D-101).
+ * Every query here must filter by a unique hash or id (or, for the outbox, take whole rows of its own
+ * table): there is no RLS to catch a missing filter.
  * Once the tenant is known, code switches to TenantDb.
  */
 @Injectable()
@@ -60,7 +63,7 @@ class DbShutdown implements OnModuleDestroy {
     {
       provide: SYSTEM_DB,
       inject: [ENV],
-      // Small pool: only agent lookups and the sweep use it.
+      // Small pool: only agent lookups, the sweep, webhook lookups and the outbox claim use it.
       useFactory: (env: Env) => createDbClient({ connectionString: env.SYSTEM_DATABASE_URL, poolSize: 2 }),
     },
     TenantDb,

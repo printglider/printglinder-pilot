@@ -51,25 +51,25 @@ export interface JobUpdate {
   readonly finished?: boolean;
 }
 
+/**
+ * Everything needed to queue an order (step 15 of docs/flujo.md), decided by DispatchPrintJob.plan and saved by
+ * `queueOrderInTx` inside the payment's transaction (D-102).
+ */
+export interface QueuePlan {
+  readonly tenantId: string;
+  readonly orderId: string;
+  /** Order version read by the plan: queuing only applies if nobody moved the order since. */
+  readonly expectedVersion: number;
+  readonly jobId: string;
+  readonly attempt: number;
+  readonly printerId: string;
+  readonly agentId: string;
+  readonly expectedImpressions: number;
+}
+
 /** Persistence of print jobs. Every method runs in the tenant's RLS scope (TenantDb). */
 export interface PrintJobRepository {
   loadDispatchContext(tenantId: string, orderId: string): Promise<DispatchContext | null>;
-
-  /**
-   * Step 15 of docs/flujo.md, in one transaction: order QUOTED -> QUEUED (optimistic lock), a new
-   * print_jobs row (DISPATCHED) and the history entry. False if the order changed in between.
-   */
-  queue(input: {
-    tenantId: string;
-    orderId: string;
-    expectedVersion: number;
-    jobId: string;
-    attempt: number;
-    printerId: string;
-    agentId: string;
-    expectedImpressions: number;
-    actor: string;
-  }): Promise<boolean>;
 
   /** Jobs of this agent that are not final yet (reconciliation after a reconnect, D-023). */
   findOpenJobs(agent: AgentIdentity): Promise<DispatchableJob[]>;
