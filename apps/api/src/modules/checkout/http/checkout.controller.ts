@@ -1,16 +1,7 @@
-import { Controller, Get, Header, HttpStatus, NotFoundException, Param } from '@nestjs/common';
+import { Controller, Get, Header, NotFoundException, Param } from '@nestjs/common';
+import type { CheckoutPrinterResponse } from '@selfprint/api-contract';
+import { COLOR_MODES, PAPER_SIZES } from '@selfprint/domain';
 import { GetCheckoutPrinter, type CheckoutPrinter } from '../application/get-checkout-printer.use-case.js';
-
-/** Response body. Kept separate from the use-case type so the API contract changes only on purpose. */
-interface CheckoutPrinterResponse {
-  printer: { id: string; name: string; status: string; acceptingOrders: boolean };
-  shop: { name: string; location: string; city: string };
-  pricing: {
-    minimumOrderCents: number;
-    perImpressionCents: { paperSize: string; colorMode: string; cents: number }[];
-  };
-  limits: { maxPages: number; maxCopies: number };
-}
 
 @Controller('q')
 export class CheckoutController {
@@ -21,23 +12,26 @@ export class CheckoutController {
   @Header('Cache-Control', 'no-store')
   async getPrinter(@Param('token') token: string): Promise<CheckoutPrinterResponse> {
     const result = await this.getCheckoutPrinter.execute(token);
-    if (!result.ok) {
-      throw new NotFoundException({ statusCode: HttpStatus.NOT_FOUND, code: result.reason });
-    }
+    if (!result.ok) throw new NotFoundException({ code: result.reason });
     return toResponse(result.printer);
   }
 }
 
+/** The use case's type is not the contract: @selfprint/api-contract is, so it changes only on purpose (D-053, D-122). */
 function toResponse(p: CheckoutPrinter): CheckoutPrinterResponse {
   return {
     printer: { id: p.printerId, name: p.printerName, status: p.status, acceptingOrders: p.acceptingOrders },
     shop: { name: p.shopName, location: p.locationName, city: p.city },
     pricing: {
       minimumOrderCents: p.priceList.minimumOrder,
-      perImpressionCents: Object.entries(p.priceList.perImpression).flatMap(([paperSize, byColor]) =>
-        Object.entries(byColor ?? {}).map(([colorMode, value]) => ({ paperSize, colorMode, cents: value })),
+      // Only the combinations the printer offers, in the domain's order (paper size, then color).
+      perImpressionCents: PAPER_SIZES.flatMap((paperSize) =>
+        COLOR_MODES.flatMap((colorMode) => {
+          const cents = p.priceList.perImpression[paperSize]?.[colorMode];
+          return cents === undefined ? [] : [{ paperSize, colorMode, cents }];
+        }),
       ),
     },
-    limits: p.limits,
+    limits: { maxPages: p.limits.maxPages, maxCopies: p.limits.maxCopies },
   };
 }

@@ -11,40 +11,16 @@ import {
   Put,
   UseGuards,
 } from '@nestjs/common';
-import { COLOR_MODES, PAPER_SIZES } from '@selfprint/domain';
-import { z } from 'zod';
+import { DocumentUploadBody, PrintOptionsBody, type CreateOrderResponse, type DocumentUploadResponse, type OrderResponse } from '@selfprint/api-contract';
+import type { z } from 'zod';
 import { ZodBody } from '../../../common/http/zod-body.pipe.js';
 import { CreateOrder } from '../application/create-order.use-case.js';
 import { GetOrder } from '../application/get-order.use-case.js';
 import type { OrderAccessClaims } from '../application/order-access-token.js';
 import { QuoteOrder } from '../application/quote-order.use-case.js';
 import { CompleteDocumentUpload, RequestDocumentUpload } from '../application/document-upload.use-cases.js';
-import { OrderPresenter, type OrderResponse } from './order-presenter.js';
+import { OrderPresenter } from './order-presenter.js';
 import { OrderAccess, OrderAccessGuard } from './order-access.guard.js';
-
-const UploadRequestBody = z.strictObject({
-  filename: z.string().min(1).max(1000),
-  // Allowed types and the size limit are business rules, checked by the domain (422).
-  contentType: z.string().min(1).max(200),
-  sizeBytes: z.int().min(1),
-});
-
-/** What the browser needs to upload the file straight to S3 (D-081). */
-interface UploadResponse {
-  /** POST a multipart form here: every entry of `fields` first, then the file as the field "file". */
-  url: string;
-  fields: Record<string, string>;
-  expiresAt: string;
-  maxBytes: number;
-}
-
-const PrintOptionsBody = z.strictObject({
-  paperSize: z.enum(PAPER_SIZES),
-  colorMode: z.enum(COLOR_MODES),
-  duplex: z.boolean(),
-  // Upper bound is the printer's own limit, checked by the domain (422). This only rejects nonsense.
-  copies: z.int().min(1).max(999),
-});
 
 @Controller()
 export class OrdersController {
@@ -61,7 +37,7 @@ export class OrdersController {
   @Post('q/:token/orders')
   @HttpCode(201)
   @Header('Cache-Control', 'no-store')
-  async create(@Param('token') qrToken: string) {
+  async create(@Param('token') qrToken: string): Promise<CreateOrderResponse> {
     const result = await this.createOrder.execute(qrToken);
     if (!result.ok) {
       if (result.reason === 'PRINTER_NOT_ACCEPTING_ORDERS') throw new ConflictException({ code: result.reason });
@@ -86,8 +62,8 @@ export class OrdersController {
   @Header('Cache-Control', 'no-store')
   async requestDocumentUpload(
     @OrderAccess() access: OrderAccessClaims,
-    @Body(new ZodBody(UploadRequestBody)) body: z.infer<typeof UploadRequestBody>,
-  ): Promise<UploadResponse> {
+    @Body(new ZodBody(DocumentUploadBody)) body: z.output<typeof DocumentUploadBody>,
+  ): Promise<DocumentUploadResponse> {
     const result = await this.requestUpload.execute({ ...access, ...body });
     if (!result.ok) {
       if (result.reason === 'CONCURRENT_UPDATE') throw new ConflictException({ code: result.reason });
@@ -119,7 +95,7 @@ export class OrdersController {
   @Header('Cache-Control', 'no-store')
   async setOptions(
     @OrderAccess() access: OrderAccessClaims,
-    @Body(new ZodBody(PrintOptionsBody)) options: z.infer<typeof PrintOptionsBody>,
+    @Body(new ZodBody(PrintOptionsBody)) options: z.output<typeof PrintOptionsBody>,
   ): Promise<OrderResponse> {
     const result = await this.quoteOrder.execute({ ...access, options });
     if (!result.ok) {

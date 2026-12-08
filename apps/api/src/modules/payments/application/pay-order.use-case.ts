@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import type { OrderStatus } from '@selfprint/domain';
 import { CLOCK, type Clock } from '../../../infrastructure/clock/clock.module.js';
 import { DispatchPrintJob, type DispatchRefusal } from '../../agents/application/dispatch-print-job.use-case.js';
 import { PAYMENT_GATEWAY, PaymentProviderUnavailableError, type PaymentGateway } from './payment-gateway.port.js';
@@ -6,7 +7,7 @@ import { PAYMENT_REPOSITORY, type PaymentRecord, type PaymentRepository } from '
 
 export type PayOrderResult =
   /** Card authorized and order sent to the printer (pay = print). */
-  | { readonly ok: true; readonly orderStatus: string }
+  | { readonly ok: true; readonly orderStatus: OrderStatus }
   | { readonly ok: false; readonly reason: 'ORDER_NOT_FOUND' }
   /** 409: the order cannot be paid now. */
   | { readonly ok: false; readonly reason: Exclude<DispatchRefusal, 'ORDER_NOT_FOUND'> | 'PAYMENT_IN_PROGRESS' | 'ORDER_CHANGED' }
@@ -118,7 +119,7 @@ export class PayOrder {
   }
 
   /** The answer for a key that was already used: the same outcome as the first time. */
-  private replay(payment: PaymentRecord, orderStatus: string): PayOrderResult {
+  private replay(payment: PaymentRecord, orderStatus: OrderStatus): PayOrderResult {
     switch (payment.status) {
       case 'FAILED':
         return { ok: false, reason: 'PAYMENT_DECLINED', declineCode: payment.failureCode ?? 'DECLINED' };

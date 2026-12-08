@@ -1,4 +1,4 @@
-import type { PaymentStatus } from '@selfprint/domain';
+import type { OrderStatus, PaymentStatus } from '@selfprint/domain';
 import type { QueuePlan } from '../../agents/application/print-job.repository.port.js';
 import type { PaymentProviderName, PaymentWebhookEvent } from './payment-gateway.port.js';
 
@@ -15,7 +15,7 @@ export interface PaymentRecord {
 /** What paying an order needs to know, read in the tenant's scope. */
 export interface PayContext {
   readonly order: {
-    readonly status: string;
+    readonly status: OrderStatus;
     readonly shortCode: string;
     readonly totalCents: number | null;
     readonly platformFeeCents: number | null;

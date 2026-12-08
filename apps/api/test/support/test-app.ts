@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import { randomBytes } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
+import { Test, type TestingModuleBuilder } from '@nestjs/testing';
 import { createKeyring, signQrToken } from '@selfprint/qr-token';
 import { AppModule } from '../../src/app.module.js';
 import { configureApp } from '../../src/bootstrap.js';
@@ -12,6 +12,7 @@ import type { PrismaClient, TenantTx } from '@selfprint/db';
 import { DB, SYSTEM_DB, SystemDb } from '../../src/infrastructure/database/database.module.js';
 import { ObjectStorage, storageConfigFromEnv } from '@selfprint/storage';
 import { OBJECT_STORAGE } from '../../src/infrastructure/storage/storage.module.js';
+import { installContractCheck } from './contract-check.js';
 
 /**
  * S3 in memory: signing is the real code (it is offline anyway); HEAD/GET/PUT hit a Map.
@@ -64,10 +65,13 @@ export interface TestApp {
   qr(printerId: string, tenantId: string, qrVersion?: number): string;
 }
 
-/** Builds the real AppModule with test env (and optionally a fixed clock), wired to the test database. */
+/**
+ * Builds the real AppModule with test env (and optionally a fixed clock), wired to the test database.
+ * Every response is checked against @selfprint/api-contract (D-124). `override` replaces more providers.
+ */
 export async function createTestApp(
   database: TestDatabase,
-  options: { env?: Record<string, string>; clock?: Clock } = {},
+  options: { env?: Record<string, string>; clock?: Clock; override?: (builder: TestingModuleBuilder) => TestingModuleBuilder } = {},
 ): Promise<TestApp> {
   const key = randomBytes(32).toString('base64');
   const keyring = createKeyring(1, { 1: key });
@@ -105,8 +109,10 @@ export async function createTestApp(
   builder = builder.overrideProvider(SYSTEM_DB).useFactory({ factory: (db: PrismaClient) => db, inject: [DB] });
   builder = builder.overrideProvider(SystemDb).useFactory({ factory: (db: PrismaClient) => new TestSystemDb(db), inject: [DB] });
   if (options.clock) builder = builder.overrideProvider(CLOCK).useValue(options.clock);
+  if (options.override) builder = options.override(builder);
 
   const app = configureApp((await builder.compile()).createNestApplication({ rawBody: true }));
+  installContractCheck(app);
   await app.init();
   return {
     app,

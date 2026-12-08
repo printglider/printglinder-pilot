@@ -26,7 +26,7 @@ SaaS de autoservicio de impresión. Piloto en Florida (USA); MVP a mediados de f
 ## 2. Antes de escribir código: lee esto
 
 - **`docs/flujo.md`** describe el flujo completo de un pedido: quién habla con quién, en qué sentido, y qué está hecho y qué no.
-- **`docs/decisiones/`** es la memoria técnica del proyecto. Cada decisión (D-001…D-120+) explica qué, dónde, por qué y **qué tocar si cambia el requisito**.
+- **`docs/decisiones/`** es la memoria técnica del proyecto. Cada decisión (D-001…D-127+) explica qué, dónde, por qué y **qué tocar si cambia el requisito**.
   - Antes de cambiar algo, busca su decisión: `grep -rn "D-0" docs/decisiones` o busca por nombre de archivo.
   - Empieza por `README.md`, que tiene el índice, y luego el archivo del área que vas a tocar.
 - **`packages/edge-protocol/PROTOCOL.md`** describe cómo hablan la API y el conector de la tienda.
@@ -42,6 +42,7 @@ apps/
   edge-connector/   (por crear) Go: el programa de la tienda que imprime por IPP (D-002, D-079).
   doc-worker/       Revisa y sanea los archivos subidos (qpdf, pdf-lib, poppler). Sin compilar: type stripping.
 packages/
+  api-contract/     Contrato HTTP API <-> checkout y admin (Zod + openapi.json generado). D-121.
   domain/           Reglas de negocio puras: dinero, estados, precios, comisión. Sin I/O.
   db/               Esquema Prisma, migraciones SQL, RLS, cliente y withTenant().
   edge-protocol/    Contrato WebSocket API <-> conector (Zod + JSON Schema para Go).
@@ -106,7 +107,7 @@ Cada regla tiene su decisión en `docs/decisiones/` con el porqué.
 - **La API nunca se conecta como dueño de la base de datos ni como superusuario**, porque se saltaría RLS (D-047, D-056).
 - **Una tabla nueva con `tenant_id` debe añadirse a las políticas RLS** en una migración nueva (D-027).
 - **Las migraciones ya aplicadas no se editan:** cada cambio es una migración nueva (`pnpm --filter @selfprint/db migrate:dev --name <nombre>`).
-- **No edites código generado:** `packages/db/src/generated/` y `packages/edge-protocol/json-schema/` se regeneran.
+- **No edites código generado:** `packages/db/src/generated/`, `packages/edge-protocol/json-schema/` y `packages/api-contract/openapi.json` se regeneran. El último, con `pnpm --filter @selfprint/api-contract gen:openapi`; un test falla si no está al día (D-125).
 - **Secretos solo en AWS / `.env` local.** Nunca en el código, en git, ni en variables de un frontend. Los frontends solo conocen la URL pública de la API (D-070).
 - **Errores que no revelan nada:** "no existe" y "no tienes acceso" devuelven el mismo 404 (D-053, D-061).
 
@@ -118,34 +119,40 @@ Cada regla tiene su decisión en `docs/decisiones/` con el porqué.
 - **Estructura de un módulo de la API** (D-049):
   - `application/`: casos de uso y puertos (interfaces + token `Symbol`). No importa nada de Prisma ni de HTTP;
   - `infrastructure/`: implementaciones de los puertos (Prisma, proveedores externos);
-  - `http/`: controllers, guards y el tipo de la respuesta (el contrato público).
-- **Validación de entrada con Zod** (`ZodBody` + `z.strictObject`) (D-067).
-- **Códigos HTTP** (D-067): 400 formato · 401 falta la credencial · 404 no existe o sin acceso · 409 estado o concurrencia · 422 regla de negocio. Siempre con un `code` estable en el body.
+  - `http/`: controllers, guards y presenters. Cada respuesta se construye como un objeto literal nuevo con el tipo de `@selfprint/api-contract`, que es el contrato público (D-122).
+- **Validación de entrada con Zod** (`ZodBody` + `z.strictObject`) (D-067). Los esquemas de los bodies del checkout y del admin están en `@selfprint/api-contract` (D-121).
+- **Códigos HTTP** (D-067): 400 formato · 401 falta la credencial · 404 no existe o sin acceso · 409 estado o concurrencia · 422 regla de negocio. Siempre con un `code` estable en el body, con la forma `ApiError`. Cada ruta lista sus códigos por status en `routes.ts` del contrato (D-123).
+- **Un endpoint nuevo del checkout o del admin** se añade primero al contrato (`packages/api-contract/src/routes.ts`), y después al controller. Luego se regenera `openapi.json` (D-121, D-125).
 - **La hora se obtiene de `CLOCK`**, nunca de `new Date()` en lógica de negocio (D-064).
 - **Dependencias:** versión exacta y estable, nunca `latest` ni una RC. Si un paquete necesita scripts de instalación, se aprueba explícitamente con `pnpm approve-builds <paquete>` (D-045).
 
 ### Tests
 - **Toda regla nueva lleva su test.** Si es lógica pura, va como test unitario junto al archivo (`x.ts` + `x.test.ts`).
 - **Un endpoint nuevo lleva un test e2e** en `apps/api/test/`, usando `createTestApp` y `startTestDatabase` (Postgres real con PGlite, sin Docker) (D-056, D-068). Cada archivo e2e usa su propio puerto.
+- **En los e2e, cada respuesta se valida contra el contrato** (D-124). Una que no cumpla da 500 `CONTRACT_VIOLATION` y el test falla. Una ruta sin entrada en el contrato hace fallar `test/contract.e2e.test.ts`.
 - **Un test de seguridad hay que verlo fallar una vez** para saber que prueba algo.
 
 ## 6. Frontends (checkout y admin)
 
 Aún no están creados. Cuando se creen (el flujo completo, paso a paso, está en `docs/flujo.md`):
 - **Ubicación:** `apps/checkout` y `apps/admin`, dos apps Next.js separadas (D-069).
-- **Tipos de la API:** se compartirán desde `packages/api-contract` (esquemas Zod). Hasta que exista, el contrato es el tipo `*Response` de cada controller (`CheckoutPrinterResponse`, `OrderResponse`).
+- **Tipos de la API:** vienen de `@selfprint/api-contract` (D-121, `docs/decisiones/api-contract.md`). Contiene los esquemas Zod de cada petición, respuesta y error, y `routes`, la tabla de las rutas. Con `import type`, nada pesa en el bundle:
+  - `OrderResponse`, `CheckoutPrinterResponse`, `PrinterResponse`…, y `BodyOf<'payOrder'>`, `SuccessOf<'payOrder'>` y `ErrorCodeOf<'payOrder'>` por ruta;
+  - para validar un formulario con las mismas reglas que la API, se importa el esquema: `PriceListBody.safeParse(form)`;
+  - `packages/api-contract/openapi.json` (OpenAPI 3.1, generado) sirve para un visor o para un cliente generado. Elegir entre eso y los tipos del paquete está en Pendientes de `api-contract.md`.
 - **Subida de archivos** (D-081, D-082, D-086), siempre del navegador **directamente a S3**, nunca a través de Vercel (D-070):
   1. `<input type="file" accept="application/pdf,image/jpeg,image/png">`. Con ese `accept`, Safari en iPhone convierte las fotos HEIC a JPEG;
   2. `POST /orders/:id/document` con `{ filename, contentType, sizeBytes }`. Devuelve `{ url, fields, expiresAt, maxBytes }`;
   3. `FormData` con **todos** los `fields` primero y el archivo al final, en el campo `file`; `fetch(url, { method: 'POST', body })` **sin** cabecera Authorization. S3 responde 204. Si el archivo pasa de `maxBytes`, S3 lo rechaza: compruébalo antes en el navegador;
   4. `POST /orders/:id/document/complete` → 202;
-  5. `GET /orders/:id` cada 1–2 s mientras `document.stage` sea `PROCESSING`. Al llegar a `CLEAN`, el pedido está `READY`: muestra `document.previews` (URLs que caducan; cada `GET` trae URLs nuevas) y `document.pageCount`. Si es `REJECTED`, muestra el motivo según `document.rejectReason` (`DOCUMENT_REJECT_REASONS` en `@selfprint/domain`) y, para otro archivo, crea **otro pedido** con el mismo QR;
+  5. `GET /orders/:id` cada 1–2 s mientras `document.stage` sea `PROCESSING`. Al llegar a `CLEAN`, el pedido está `READY`: muestra `document.previews` (URLs que caducan; cada `GET` trae URLs nuevas) y `document.pageCount`. Si es `REJECTED`, muestra el motivo según `document.rejectReason` (`DOCUMENT_REJECT_REASONS` en `@selfprint/domain`) y, para otro archivo, crea **otro pedido** con el mismo QR. Solo se consulta mientras se revisa el archivo (D-126);
   - en local, S3 es RustFS en `localhost:9000` (D-073).
-- **CORS:** la API solo acepta llamadas de navegador desde `localhost:3001` (checkout) y `localhost:3002` (admin) en local (D-076). Si usas otro puerto, el navegador bloqueará las llamadas.
+- **Después de pagar** (D-126): tras el 202 de `POST /orders/:id/payment`, una pantalla final con el `shortCode` y **ninguna consulta más**. Ni polling ni SSE para "imprimiendo" o "terminado": el cliente recoge en el mostrador, y si algo sale mal decide la tienda desde el admin.
+- **CORS:** la API solo acepta llamadas de navegador desde `localhost:3001` (checkout) y `localhost:3002` (admin) en local (D-076). Si usas otro puerto, el navegador bloqueará las llamadas. Los métodos permitidos salen de la tabla del contrato (`GET`, `POST`, `PUT`, `PATCH`) (D-124).
 - **Autenticación:**
-  - checkout: el token del pedido va en `Authorization: Bearer <accessToken>`; se recibe **una sola vez** al crear el pedido (D-061). Dónde guardarlo está **pendiente de decidir**;
+  - checkout: el token del pedido va en `Authorization: Bearer <accessToken>`; se recibe **una sola vez** al crear el pedido (D-061). Se guarda en `sessionStorage` con una clave por pedido (por ejemplo `selfprint:order:<orderId>`): una recarga sigue donde estaba y al cerrar la pestaña desaparece (D-127). Nunca en `localStorage` ni en la URL;
   - admin: Bearer token del proveedor de login (Clerk o Better Auth, **pendiente**). Sin cookies entre dominios.
-- **Decisión por `code`, nunca por el texto:** la interfaz decide qué mostrar según el `code` del error (`QR_REVOKED`, `PRINTER_NOT_ACCEPTING_ORDERS`, `CONCURRENT_UPDATE`…), no según el mensaje.
+- **Decisión por `code`, nunca por el texto:** todo error es `ApiError = { code, message?, issues?, declineCode? }` (D-123). La interfaz decide según `code` (`QR_REVOKED`, `PRINTER_NOT_ACCEPTING_ORDERS`, `CONCURRENT_UPDATE`…), con un `switch` sobre `ErrorCodeOf<'ruta'>` y siempre un caso por defecto para los genéricos (`NOT_FOUND`, `VALIDATION_FAILED`, `PAYLOAD_TOO_LARGE`, `INTERNAL_ERROR`). `message` nunca se muestra al usuario.
 - **El checkout es para móviles con 4G en una tienda:** ligero, sin librerías pesadas y accesible.
 
 Endpoints disponibles hoy:
@@ -158,7 +165,7 @@ Endpoints disponibles hoy:
 | `POST /orders/:id/document` | Formulario prefirmado para subir el archivo a S3 (Bearer) |
 | `POST /orders/:id/document/complete` | Confirma la subida; el worker empieza a revisarlo (Bearer) |
 | `PUT /orders/:id/options` | Elige opciones y obtiene el precio congelado (Bearer) |
-| `POST /orders/:id/payment` | Paga (Bearer + cabecera `Idempotency-Key`, una por intento). Body `{ sourceToken }`. 202: pagado y en cola para imprimir; 422: tarjeta rechazada; 503: sin respuesta del proveedor, reintentar con la **misma** clave (D-100, D-104). En local, proveedor falso: `fake-ok`, `fake-declined`, `fake-insufficient-funds`, `fake-unavailable` (D-099) |
+| `POST /orders/:id/payment` | Paga (Bearer + cabecera `Idempotency-Key`, una por intento). Body `{ sourceToken }`. 202: pagado y en cola para imprimir; 422: tarjeta rechazada; 503: sin respuesta del proveedor, reintentar con la **misma** clave (D-100, D-104). En local, proveedor falso: `fake-ok`, `fake-declined`, `fake-insufficient-funds`, `fake-unavailable` (D-099). Tras el 202, pantalla final con el código corto, sin más consultas (D-126) |
 
 Para el admin (`docs/decisiones/admin.md`), con `Authorization: Bearer fake-admin:<auth_provider_id>` en local (D-111). En local, `fake-admin:dev_owner` es el `OWNER` de la tienda de ejemplo. `…` abrevia `/admin/tenants/:tenantId`. Las rutas marcadas con **O** son solo para `OWNER`; un `STAFF` recibe 403 `OWNER_ONLY` (D-115):
 

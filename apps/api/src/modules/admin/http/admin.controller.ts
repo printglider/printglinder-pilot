@@ -12,15 +12,16 @@ import {
   Post,
   UseGuards,
 } from '@nestjs/common';
-import { z } from 'zod';
+import type { AdminMeResponse, AdminOrderResponse, AttentionResponse, ResolutionResponse } from '@selfprint/api-contract';
+import type { z } from 'zod';
 import { ZodBody } from '../../../common/http/zod-body.pipe.js';
-import { AttentionReport, type AttentionSummary } from '../../sweeps/application/attention-report.use-case.js';
+import { AttentionReport } from '../../sweeps/application/attention-report.use-case.js';
 import type { AdminAccess } from '../application/admin-identity.port.js';
-import { ADMIN_REPOSITORY, type AdminOrderDetail, type AdminRepository, type AdminUser } from '../application/admin.repository.port.js';
+import { ADMIN_REPOSITORY, type AdminRepository, type AdminUser } from '../application/admin.repository.port.js';
 import { ResolveOrder } from '../application/resolve-order.use-case.js';
 import { AdminAuthGuard, CurrentAdmin, CurrentAdminUser } from './admin-auth.guard.js';
-
-const ResolutionBody = z.strictObject({ action: z.enum(['CAPTURE', 'VOID', 'REPRINT']) });
+import { presentAttention, presentMe, presentOrder } from './admin-presenters.js';
+import { ResolutionBody } from './admin-setup.schemas.js';
 
 /**
  * Admin API, first part (block 6a, docs/decisiones/admin.md): who am I, what needs a person, and resolving it.
@@ -38,25 +39,24 @@ export class AdminController {
   /** The logged-in person and the shops they can manage, to pick one (D-112). */
   @Get('me')
   @Header('Cache-Control', 'no-store')
-  async me(@CurrentAdminUser() user: AdminUser) {
-    const tenants = await this.admin.findMemberships(user.id);
-    return { user, tenants: tenants.map((t) => ({ id: t.tenantId, name: t.tenantName, role: t.role })) };
+  async me(@CurrentAdminUser() user: AdminUser): Promise<AdminMeResponse> {
+    return presentMe(user, await this.admin.findMemberships(user.id));
   }
 
   /** What needs a person in this shop: the same summary as the hourly report, only its own (D-114). */
   @Get('tenants/:tenantId/attention')
   @Header('Cache-Control', 'no-store')
-  attentionSummary(@CurrentAdmin() access: AdminAccess): Promise<AttentionSummary> {
-    return this.attention.forTenant(access.tenantId);
+  async attentionSummary(@CurrentAdmin() access: AdminAccess): Promise<AttentionResponse> {
+    return presentAttention(await this.attention.forTenant(access.tenantId));
   }
 
   /** Everything needed to decide: order, payment, print attempts and history. */
   @Get('tenants/:tenantId/orders/:orderId')
   @Header('Cache-Control', 'no-store')
-  async order(@CurrentAdmin() access: AdminAccess, @Param('orderId', ParseUUIDPipe) orderId: string): Promise<AdminOrderDetail> {
+  async order(@CurrentAdmin() access: AdminAccess, @Param('orderId', ParseUUIDPipe) orderId: string): Promise<AdminOrderResponse> {
     const detail = await this.admin.findOrderDetail(access.tenantId, orderId);
     if (!detail) throw new NotFoundException({ code: 'ORDER_NOT_FOUND' });
-    return detail;
+    return presentOrder(detail);
   }
 
   /**
@@ -68,8 +68,8 @@ export class AdminController {
   async resolution(
     @CurrentAdmin() access: AdminAccess,
     @Param('orderId', ParseUUIDPipe) orderId: string,
-    @Body(new ZodBody(ResolutionBody)) body: z.infer<typeof ResolutionBody>,
-  ) {
+    @Body(new ZodBody(ResolutionBody)) body: z.output<typeof ResolutionBody>,
+  ): Promise<ResolutionResponse> {
     const result = await this.resolve.execute(access, orderId, body.action);
     if (result.ok) return { orderId, status: result.orderStatus };
     if (result.reason === 'ORDER_NOT_FOUND') throw new NotFoundException({ code: result.reason });

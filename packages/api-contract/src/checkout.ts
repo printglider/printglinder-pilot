@@ -1,0 +1,143 @@
+import { z } from 'zod';
+import { Cents, DocumentRejectReason, DocumentStage, IsoDateTime, OrderStatus, PaymentStatus, PaperSize, ColorMode, PrinterStatus, PrintOptions, Ref, Uuid } from './common.ts';
+
+/**
+ * The customer's side: what the checkout sends and receives (docs/flujo.md, steps 1-12).
+ * No platform fee, keys or internal fields ever appear here (D-066).
+ */
+
+// ---------- GET /q/:token ----------
+
+export const CheckoutPrinterResponse = z
+  .strictObject({
+    printer: z.strictObject({
+      id: Uuid,
+      name: z.string(),
+      status: PrinterStatus,
+      acceptingOrders: z.boolean().describe('False when OFFLINE or ERROR: show the shop and a notice, but do not let the customer pay.'),
+    }),
+    shop: z.strictObject({ name: z.string(), location: z.string(), city: z.string() }),
+    pricing: z.strictObject({
+      minimumOrderCents: Cents,
+      perImpressionCents: z
+        .array(z.strictObject({ paperSize: PaperSize, colorMode: ColorMode, cents: Cents }))
+        .describe('Only the paper sizes and colors this printer offers.'),
+    }),
+    limits: z.strictObject({ maxPages: z.int().min(1), maxCopies: z.int().min(1) }),
+  })
+  .meta({ id: 'CheckoutPrinterResponse', description: 'The printer page opened by scanning the QR (D-053).' });
+
+// ---------- POST /q/:token/orders ----------
+
+export const CreateOrderResponse = z
+  .strictObject({
+    orderId: Uuid,
+    shortCode: z.string().length(6).describe('Said aloud at the counter and shown on the printer (D-062).'),
+    accessToken: z
+      .string()
+      .describe(
+        'Bearer token for every /orders/:id call. Sent ONCE (D-061): keep it in sessionStorage under the order id (D-127).',
+      ),
+    status: z.literal('DRAFT'),
+  })
+  .meta({ id: 'CreateOrderResponse' });
+
+// ---------- the order, as the customer sees it ----------
+
+export const OrderResponse = z
+  .strictObject({
+    id: Uuid,
+    shortCode: z.string().length(6),
+    status: OrderStatus,
+    printer: Ref,
+    document: z
+      .strictObject({
+        filename: z.string(),
+        stage: DocumentStage,
+        pageCount: z.int().min(0).nullable().describe('Null until CLEAN.'),
+        rejectReason: DocumentRejectReason.nullable().describe('Set when REJECTED: another file means another order (D-081).'),
+        previews: z
+          .array(z.strictObject({ page: z.int().min(1), url: z.url() }))
+          .describe('Thumbnails of the sanitized file. Short-lived URLs: every response brings fresh ones (D-086).'),
+      })
+      .nullable(),
+    options: PrintOptions.nullable(),
+    quote: z
+      .strictObject({
+        impressions: z.int().min(1),
+        unitPriceCents: Cents,
+        printSubtotalCents: Cents,
+        minimumAdjustmentCents: Cents,
+        subtotalCents: Cents,
+        taxCents: Cents,
+        totalCents: Cents.describe('What the customer pays.'),
+        expiresAt: IsoDateTime.describe('The price is frozen until then (15 min); after that, PUT the options again.'),
+      })
+      .nullable(),
+    payment: z
+      .strictObject({
+        status: PaymentStatus,
+        failureCode: z.string().nullable().describe('Why it FAILED, from the provider (e.g. CARD_DECLINED).'),
+      })
+      .nullable()
+      .describe('Latest payment attempt (D-104).'),
+  })
+  .meta({ id: 'OrderResponse', description: 'The order as the customer sees it. No fee, keys or internal fields (D-066).' });
+
+// ---------- POST /orders/:id/document ----------
+
+export const DocumentUploadBody = z
+  .strictObject({
+    filename: z.string().min(1).max(1000),
+    // Allowed types and the size limit are business rules, checked by the domain (422): UPLOAD_CONTENT_TYPES.
+    contentType: z.string().min(1).max(200).describe('application/pdf, image/jpeg or image/png (D-082).'),
+    sizeBytes: z.int().min(1),
+  })
+  .meta({ id: 'DocumentUploadBody' });
+
+export const DocumentUploadResponse = z
+  .strictObject({
+    url: z.url().describe('POST a multipart form here, straight to S3, WITHOUT the Authorization header.'),
+    fields: z.record(z.string(), z.string()).describe('Every entry goes in the form first; the file goes last, as the field "file".'),
+    expiresAt: IsoDateTime,
+    maxBytes: z.int().min(1).describe('S3 rejects a bigger file: check it in the browser first.'),
+  })
+  .meta({ id: 'DocumentUploadResponse', description: 'A presigned POST form to upload the file directly to S3 (D-081).' });
+
+// ---------- PUT /orders/:id/options ----------
+
+export const PrintOptionsBody = PrintOptions;
+
+// ---------- POST /orders/:id/payment ----------
+
+export const PayBody = z
+  .strictObject({
+    sourceToken: z
+      .string()
+      .min(1)
+      .max(500)
+      .describe("Card token from the provider's SDK in the browser. Locally: fake-ok, fake-declined, fake-insufficient-funds, fake-unavailable (D-099)."),
+  })
+  .meta({ id: 'PayBody' });
+
+/** One per payment attempt, generated by the checkout (a UUID is fine). Reused only to retry that attempt (D-100). */
+export const IdempotencyKey = z.string().regex(/^[\w-]{8,128}$/);
+
+export const PayResponse = z
+  .strictObject({
+    orderId: Uuid,
+    status: OrderStatus.describe('QUEUED right after paying (pay = print); a later state when retrying an earlier payment.'),
+    payment: z.strictObject({ status: z.literal('AUTHORIZED') }),
+  })
+  .meta({ id: 'PayResponse' });
+
+// ---------- types: responses as they arrive, bodies as they are sent (a field with a default is optional) ----------
+
+export type CheckoutPrinterResponse = z.output<typeof CheckoutPrinterResponse>;
+export type CreateOrderResponse = z.output<typeof CreateOrderResponse>;
+export type OrderResponse = z.output<typeof OrderResponse>;
+export type DocumentUploadBody = z.input<typeof DocumentUploadBody>;
+export type DocumentUploadResponse = z.output<typeof DocumentUploadResponse>;
+export type PrintOptionsBody = z.input<typeof PrintOptionsBody>;
+export type PayBody = z.input<typeof PayBody>;
+export type PayResponse = z.output<typeof PayResponse>;

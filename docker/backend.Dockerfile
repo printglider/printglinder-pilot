@@ -19,6 +19,7 @@ WORKDIR /repo
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY apps/api/package.json apps/api/
 COPY apps/doc-worker/package.json apps/doc-worker/
+COPY packages/api-contract/package.json packages/api-contract/
 COPY packages/db/package.json packages/db/prisma.config.ts packages/db/
 COPY packages/db/prisma packages/db/prisma
 COPY packages/domain/package.json packages/domain/

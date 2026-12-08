@@ -6,11 +6,11 @@
 apps/api/
 ├── src/
 │   ├── main.ts                       arranque: crea la app, aplica configureApp, escucha en PORT
-│   ├── bootstrap.ts                  configuración HTTP global (filtros) compartida con los tests
+│   ├── bootstrap.ts                  configuración HTTP global (filtros, CORS desde el contrato) compartida con los tests
 │   ├── app.module.ts                 módulo raíz: importa infraestructura y módulos de negocio
 │   ├── health.controller.ts          GET /health
 │   ├── config/                       variables de entorno validadas (ENV)
-│   ├── common/http/                  piezas HTTP transversales (DomainErrorFilter)
+│   ├── common/http/                  piezas HTTP transversales (ApiErrorFilter, DomainErrorFilter; D-123)
 │   ├── infrastructure/
 │   │   ├── database/                 Prisma + TenantDb (acceso por tienda)
 │   │   ├── security/                 keyring del QR
@@ -29,7 +29,7 @@ apps/api/
 │           │                         token de acceso, código corto, puertos (repositorios, impuesto, almacenamiento)
 │           ├── infrastructure/       PrismaOrderRepository, PrismaDocumentRepository, S3DocumentStorage,
 │           │                         PlaceholderTaxResolver
-│           └── http/                 OrdersController, OrderAccessGuard, OrderPresenter (contrato OrderResponse)
+│           └── http/                 OrdersController, OrderAccessGuard, OrderPresenter (construye OrderResponse de @selfprint/api-contract)
 ├── test/                             tests end-to-end (HTTP real + Postgres real)
 └── scripts/                          seed-dev, init-env, init-storage (solo local)
 ```
@@ -116,6 +116,7 @@ apps/api/
 - **Objetivo:** el frontend decide por `code`, no por el texto.
 - **Si cambia el requisito:** un código nuevo en `DomainErrorCode` obliga a añadirlo aquí; TypeScript lo exige porque el mapa es `Record<DomainErrorCode, ...>`.
 - **Concepto:** *exception filter*, la frontera donde los errores internos se convierten en respuestas públicas.
+- **Ampliada por D-123:** `ApiErrorFilter` da también un `code` a los errores que no son de dominio (los de Nest, el JSON mal formado y los fallos), y la lista de códigos de cada ruta está en `@selfprint/api-contract`.
 
 ### D-053 · `GET /q/:token`: entrada del cliente
 - **Qué:** verifica el QR, busca la impresora **dentro de la tienda que dice el token** y responde con impresora, tienda, precios y límites. Reglas:
@@ -127,7 +128,8 @@ apps/api/
 - **Dónde:** `src/modules/checkout/**`.
 - **Por qué:** es la primera pantalla del flujo y la puerta más expuesta: cualquiera puede llamarla.
 - **Alternativa descartada:** responder 503 si la impresora está offline. El cliente vería un error en lugar de "esta impresora no está disponible ahora".
-- **Si cambia el requisito:** el tipo `CheckoutPrinterResponse` del controller es el contrato con el frontend. Cambiarlo es cambiar la API pública.
+- **Si cambia el requisito:** el tipo `CheckoutPrinterResponse` es el contrato con el frontend. Cambiarlo es cambiar la API pública.
+- **Ampliada por D-121 y D-122:** `CheckoutPrinterResponse` y los demás tipos de respuesta viven ahora en `@selfprint/api-contract`, y el controller los construye con un objeto literal.
 - **Concepto:** no confundir el modelo interno con el contrato público. Por eso el use case devuelve un tipo y el controller lo transforma en otro.
 
 ### D-054 · Los datos de la base de datos se revalidan al entrar al dominio
@@ -252,6 +254,7 @@ apps/api/
 - **Por qué:** el frontend necesita distinguir "corrige el formulario" (400, 422) de "recarga, algo cambió" (409).
 - **Alternativa descartada:** `class-validator` con DTOs decorados. Es la opción típica de Nest, pero duplicaría la validación que ya hacemos con Zod en otros sitios.
 - **Concepto:** que el campo `price: 0` en el body dé 400 evita el error clásico de aceptar campos que el cliente no debería poder enviar (*mass assignment*).
+- **Ampliada por D-121 y D-123:** los esquemas de los bodies viven en `@selfprint/api-contract`, junto con los códigos de error que puede dar cada ruta, por status.
 
 ### D-068 · Utilidades de test compartidas
 - **Qué:**
@@ -376,5 +379,5 @@ pnpm --filter @selfprint/api dev
 | Rate limiting en `/q/:token` y `/agent/v1/pair` (abuso y enumeración) | Tech lead + architect | `main.ts` o WAF de AWS |
 | Logs estructurados (pino) con request id, para CloudWatch | Tech lead | `main.ts` |
 | Node 22 o 24 en la imagen de producción (en 24 el *type stripping* es estable) | Architect | Dockerfile |
-| Dónde guarda el frontend el `accessToken` del pedido (memoria, `sessionStorage` o fragmento de URL) y qué pasa si el cliente cierra la pestaña | Vibe coder + Tech lead | `apps/web` (D-061) |
+| ~~Dónde guarda el frontend el `accessToken` del pedido (memoria, `sessionStorage` o fragmento de URL) y qué pasa si el cliente cierra la pestaña~~ Decidido: `sessionStorage`, con una clave por pedido (D-127) | — | — |
 | Regla fiscal real de Florida → sustituir `PlaceholderTaxResolver` | Tech lead + contador | `orders.module.ts` (D-063) |

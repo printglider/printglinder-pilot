@@ -47,3 +47,8 @@ export const DOCUMENT_REJECT_REASONS = [
   'PROCESSING_FAILED', // failed or timed out several times; a person should look at the logs
 ] as const;
 export type DocumentRejectReason = (typeof DOCUMENT_REJECT_REASONS)[number];
+
+/** Narrows documents.reject_reason (a text column written by the doc-worker) to the list the checkout knows. */
+export function isDocumentRejectReason(value: string): value is DocumentRejectReason {
+  return (DOCUMENT_REJECT_REASONS as readonly string[]).includes(value);
+}

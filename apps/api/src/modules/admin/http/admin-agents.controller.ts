@@ -12,11 +12,13 @@ import {
   UnprocessableEntityException,
   UseGuards,
 } from '@nestjs/common';
+import type { AgentResponse, PairingCodeResponse, RevokeAgentResponse } from '@selfprint/api-contract';
 import type { z } from 'zod';
 import { ZodBody } from '../../../common/http/zod-body.pipe.js';
 import type { AdminAccess } from '../application/admin-identity.port.js';
-import { ManageAgents, type AdminAgent, type IssuedPairingCode } from '../application/manage-agents.use-case.js';
+import { ManageAgents } from '../application/manage-agents.use-case.js';
 import { AdminAuthGuard, CurrentAdmin, RequireRole } from './admin-auth.guard.js';
+import { presentAgent, presentPairingCode, presentRevocation } from './admin-presenters.js';
 import { AgentCreateBody } from './admin-setup.schemas.js';
 
 /**
@@ -30,18 +32,18 @@ export class AdminAgentsController {
 
   @Get()
   @Header('Cache-Control', 'no-store')
-  list(@CurrentAdmin() access: AdminAccess): Promise<AdminAgent[]> {
-    return this.agents.list(access);
+  async list(@CurrentAdmin() access: AdminAccess): Promise<AgentResponse[]> {
+    return (await this.agents.list(access)).map(presentAgent);
   }
 
   /** A new connector for a location, with its pairing code. 422: the location is not this shop's. */
   @Post()
   @RequireRole('OWNER')
   @Header('Cache-Control', 'no-store')
-  async create(@CurrentAdmin() access: AdminAccess, @Body(new ZodBody(AgentCreateBody)) body: z.infer<typeof AgentCreateBody>): Promise<IssuedPairingCode> {
+  async create(@CurrentAdmin() access: AdminAccess, @Body(new ZodBody(AgentCreateBody)) body: z.output<typeof AgentCreateBody>): Promise<PairingCodeResponse> {
     const result = await this.agents.create(access, body);
     if (!result.ok) throw new UnprocessableEntityException({ code: result.reason });
-    return result.issued;
+    return presentPairingCode(result.issued);
   }
 
   /**
@@ -51,9 +53,9 @@ export class AdminAgentsController {
   @Post(':agentId/pairing-code')
   @RequireRole('OWNER')
   @Header('Cache-Control', 'no-store')
-  async newPairingCode(@CurrentAdmin() access: AdminAccess, @Param('agentId', ParseUUIDPipe) agentId: string): Promise<IssuedPairingCode> {
+  async newPairingCode(@CurrentAdmin() access: AdminAccess, @Param('agentId', ParseUUIDPipe) agentId: string): Promise<PairingCodeResponse> {
     const result = await this.agents.newPairingCode(access, agentId);
-    if (result.ok) return result.issued;
+    if (result.ok) return presentPairingCode(result.issued);
     if (result.reason === 'AGENT_NOT_FOUND') throw new NotFoundException({ code: result.reason });
     throw new ConflictException({ code: result.reason });
   }
@@ -65,10 +67,9 @@ export class AdminAgentsController {
   @Post(':agentId/revoke')
   @RequireRole('OWNER')
   @HttpCode(200)
-  async revoke(@CurrentAdmin() access: AdminAccess, @Param('agentId', ParseUUIDPipe) agentId: string) {
+  async revoke(@CurrentAdmin() access: AdminAccess, @Param('agentId', ParseUUIDPipe) agentId: string): Promise<RevokeAgentResponse> {
     const result = await this.agents.revoke(access, agentId);
     if (!result.ok) throw new NotFoundException({ code: result.reason });
-    const { ok: _, ...body } = result;
-    return body;
+    return presentRevocation(result);
   }
 }

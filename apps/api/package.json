@@ -20,6 +20,7 @@
     "@nestjs/platform-express": "12.6.3",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
+    "@selfprint/api-contract": "workspace:*",
     "@selfprint/db": "workspace:*",
     "@selfprint/domain": "workspace:*",
     "@selfprint/edge-protocol": "workspace:*",

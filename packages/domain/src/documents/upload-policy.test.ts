@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assertUploadAllowed, DEFAULT_MAX_UPLOAD_BYTES } from './upload-policy.ts';
+import { assertUploadAllowed, DEFAULT_MAX_UPLOAD_BYTES, isDocumentRejectReason } from './upload-policy.ts';
 
 describe('assertUploadAllowed', () => {
   it.each(['application/pdf', 'image/jpeg', 'image/png'])('accepts %s', (contentType) => {
@@ -29,5 +29,13 @@ describe('assertUploadAllowed', () => {
     expect(() => assertUploadAllowed({ contentType: 'image/png', sizeBytes: 11 }, 10)).toThrow(
       expect.objectContaining({ code: 'FILE_TOO_LARGE' }),
     );
+  });
+});
+
+describe('isDocumentRejectReason', () => {
+  it('knows the reasons of the doc-worker, and nothing else', () => {
+    expect(isDocumentRejectReason('ENCRYPTED')).toBe(true);
+    expect(isDocumentRejectReason('encrypted')).toBe(false);
+    expect(isDocumentRejectReason('VIRUS')).toBe(false);
   });
 });

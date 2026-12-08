@@ -21,7 +21,8 @@ apps/api/src/modules/admin/
 │   └── prisma-shop-setup.repository.ts
 └── http/
     ├── admin-auth.guard.ts              token → usuario → miembro de la tienda (D-112) → rol (@RequireRole, D-115)
-    ├── admin-setup.schemas.ts           cuerpos de 6b en Zod
+    ├── admin-setup.schemas.ts           adaptador: los cuerpos de 6b vienen de @selfprint/api-contract (D-121); aquí solo se quitan los campos undefined de los PATCH
+    ├── admin-presenters.ts              construyen cada respuesta con los tipos del contrato (D-122)
     ├── admin.controller.ts              6a
     ├── admin-shop.controller.ts         tienda y ubicaciones
     ├── admin-printers.controller.ts     impresoras, precios y QR
@@ -135,6 +136,7 @@ Errores de 6b: 403 `OWNER_ONLY` (D-115) · 404 cuando el id de la **ruta** no es
   - borrar ubicaciones vacías: un `DELETE` que compruebe que no tiene impresoras ni conectores (409 si los tiene);
   - el alta de tiendas por cuenta propia: `POST /admin/tenants` fuera de `:tenantId`. Necesita `SystemDb` (aún no hay tienda) o una función SQL, y una decisión nueva.
 - **Concepto:** **borrado lógico** (`enabled: false`) frente a físico. El historial de pedidos necesita que la impresora siga existiendo.
+- **Ampliada por D-121:** los esquemas de estos cuerpos están ahora en `packages/api-contract/src/admin.ts`, para que el admin valide sus formularios con las mismas reglas.
 
 ### D-117 · Impresoras: dónde pueden ir y cómo se reenvía `config.sync`
 - **Qué:**
@@ -210,6 +212,7 @@ Errores de 6b: 403 `OWNER_ONLY` (D-115) · 404 cuando el id de la **ruta** no es
 - **Alternativa descartada:** `PATCH` por combinación. El dueño edita una tabla y la guarda entera. Con un `PUT`, lo que ve es exactamente lo que queda, sin estados intermedios.
 - **Si cambia el requisito:** cambiar un límite es cambiar `SHOP_SETTING_BOUNDS` y su test (`setting-bounds.test.ts`). Tests: "prices" en `test/admin-setup.e2e.test.ts`.
 - **Concepto:** **reemplazo idempotente**. Enviar el mismo `PUT` dos veces deja el mismo resultado.
+- **Ampliada por D-121:** `PriceListBody` está ahora en `packages/api-contract/src/admin.ts` y aplica los mismos límites.
 
 ## Pendientes
 

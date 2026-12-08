@@ -20,6 +20,7 @@ Cada decisión estructural o funcional del código queda aquí. Sirve para dos c
 | [pagos.md](pagos.md) | Módulo `payments` de la API: proveedor de pago, autorizar = imprimir, captura y anulación por la outbox, webhooks |
 | [admin.md](admin.md) | Módulo `admin` de la API: login (Clerk, falso en local), acceso por tienda y roles, resolver pedidos que necesitan a una persona, tienda, ubicaciones, impresoras, precios, QR y conectores |
 | [barridos.md](barridos.md) | Bloque 5: barridos periódicos (pedidos abandonados, pagos `PENDING`, informe de atención, limpieza) y `PeriodicTask` |
+| [api-contract.md](api-contract.md) | Bloque 7: paquete `@selfprint/api-contract` (contrato HTTP en Zod de checkout y admin), errores con `code`, comprobación en los e2e, `openapi.json`; seguimiento del pedido y `accessToken` en el checkout |
 
 El flujo completo de un pedido (quién habla con quién) está en [../flujo.md](../flujo.md). Lo que falta antes del primer despliegue real, en [../antes-de-produccion.md](../antes-de-produccion.md).
 

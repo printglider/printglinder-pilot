@@ -1,0 +1,19 @@
+{
+  "name": "@selfprint/api-contract",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./openapi.json": "./openapi.json"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "gen:openapi": "node src/generate-openapi.ts"
+  },
+  "dependencies": {
+    "@selfprint/domain": "workspace:*",
+    "zod": "4.6.7"
+  }
+}

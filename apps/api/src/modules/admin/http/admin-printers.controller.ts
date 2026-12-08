@@ -15,11 +15,12 @@ import {
   UnprocessableEntityException,
   UseGuards,
 } from '@nestjs/common';
+import type { PrinterQrResponse, PrinterResponse } from '@selfprint/api-contract';
 import type { z } from 'zod';
 import { ZodBody } from '../../../common/http/zod-body.pipe.js';
 import type { AdminAccess } from '../application/admin-identity.port.js';
 import { ManagePrinters } from '../application/manage-printers.use-case.js';
-import { PrinterQrCodes, type PrinterQr } from '../application/printer-qr.use-case.js';
+import { PrinterQrCodes } from '../application/printer-qr.use-case.js';
 import {
   SHOP_SETUP_REPOSITORY,
   type PrinterWriteResult,
@@ -27,6 +28,7 @@ import {
   type ShopSetupRepository,
 } from '../application/shop-setup.repository.port.js';
 import { AdminAuthGuard, CurrentAdmin, RequireRole } from './admin-auth.guard.js';
+import { presentPrinter, presentQr } from './admin-presenters.js';
 import { PriceListBody, PrinterCreateBody, PrinterPatchBody } from './admin-setup.schemas.js';
 
 /**
@@ -45,20 +47,20 @@ export class AdminPrintersController {
 
   @Get()
   @Header('Cache-Control', 'no-store')
-  list(@CurrentAdmin() access: AdminAccess): Promise<ShopPrinter[]> {
-    return this.setup.listPrinters(access.tenantId);
+  async list(@CurrentAdmin() access: AdminAccess): Promise<PrinterResponse[]> {
+    return (await this.setup.listPrinters(access.tenantId)).map(presentPrinter);
   }
 
   @Get(':printerId')
   @Header('Cache-Control', 'no-store')
-  async one(@CurrentAdmin() access: AdminAccess, @Param('printerId', ParseUUIDPipe) printerId: string): Promise<ShopPrinter> {
+  async one(@CurrentAdmin() access: AdminAccess, @Param('printerId', ParseUUIDPipe) printerId: string): Promise<PrinterResponse> {
     return this.found(await this.setup.findPrinter(access.tenantId, printerId));
   }
 
   /** A new printer starts OFFLINE: its connector's heartbeat brings it ONLINE once it receives config.sync. */
   @Post()
   @RequireRole('OWNER')
-  async create(@CurrentAdmin() access: AdminAccess, @Body(new ZodBody(PrinterCreateBody)) body: z.infer<typeof PrinterCreateBody>): Promise<ShopPrinter> {
+  async create(@CurrentAdmin() access: AdminAccess, @Body(new ZodBody(PrinterCreateBody)) body: z.output<typeof PrinterCreateBody>): Promise<PrinterResponse> {
     return this.saved(access, await this.printers.create(access, body));
   }
 
@@ -67,8 +69,8 @@ export class AdminPrintersController {
   async update(
     @CurrentAdmin() access: AdminAccess,
     @Param('printerId', ParseUUIDPipe) printerId: string,
-    @Body(new ZodBody(PrinterPatchBody)) body: z.infer<typeof PrinterPatchBody>,
-  ): Promise<ShopPrinter> {
+    @Body(new ZodBody(PrinterPatchBody)) body: z.output<typeof PrinterPatchBody>,
+  ): Promise<PrinterResponse> {
     return this.saved(access, await this.printers.update(access, printerId, body));
   }
 
@@ -78,8 +80,8 @@ export class AdminPrintersController {
   async setPrices(
     @CurrentAdmin() access: AdminAccess,
     @Param('printerId', ParseUUIDPipe) printerId: string,
-    @Body(new ZodBody(PriceListBody)) body: z.infer<typeof PriceListBody>,
-  ): Promise<ShopPrinter> {
+    @Body(new ZodBody(PriceListBody)) body: z.output<typeof PriceListBody>,
+  ): Promise<PrinterResponse> {
     if (!(await this.setup.setPrices(access.tenantId, printerId, body))) throw new NotFoundException({ code: 'PRINTER_NOT_FOUND' });
     return this.found(await this.setup.findPrinter(access.tenantId, printerId));
   }
@@ -87,10 +89,10 @@ export class AdminPrintersController {
   /** The URL to put in the sticker's QR. The same one every time, until it is reissued (D-119). */
   @Get(':printerId/qr')
   @Header('Cache-Control', 'no-store')
-  async currentQr(@CurrentAdmin() access: AdminAccess, @Param('printerId', ParseUUIDPipe) printerId: string): Promise<PrinterQr> {
+  async currentQr(@CurrentAdmin() access: AdminAccess, @Param('printerId', ParseUUIDPipe) printerId: string): Promise<PrinterQrResponse> {
     const qr = await this.qr.current(access, printerId);
     if (!qr) throw new NotFoundException({ code: 'PRINTER_NOT_FOUND' });
-    return qr;
+    return presentQr(qr);
   }
 
   /** A new QR: every sticker printed so far stops working (QR_REVOKED in the checkout, D-042). */
@@ -98,9 +100,9 @@ export class AdminPrintersController {
   @RequireRole('OWNER')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
-  async reissueQr(@CurrentAdmin() access: AdminAccess, @Param('printerId', ParseUUIDPipe) printerId: string): Promise<PrinterQr> {
+  async reissueQr(@CurrentAdmin() access: AdminAccess, @Param('printerId', ParseUUIDPipe) printerId: string): Promise<PrinterQrResponse> {
     const result = await this.qr.reissue(access, printerId);
-    if (result.ok) return result.qr;
+    if (result.ok) return presentQr(result.qr);
     if (result.reason === 'PRINTER_NOT_FOUND') throw new NotFoundException({ code: result.reason });
     throw new ConflictException({ code: result.reason });
   }
@@ -109,15 +111,15 @@ export class AdminPrintersController {
    * 404: the printer of the route is not this shop's. 409: it has unfinished jobs on the connector it leaves.
    * 422: the body names a location or connector that cannot be used (D-117).
    */
-  private async saved(access: AdminAccess, result: PrinterWriteResult): Promise<ShopPrinter> {
+  private async saved(access: AdminAccess, result: PrinterWriteResult): Promise<PrinterResponse> {
     if (result.ok) return this.found(await this.setup.findPrinter(access.tenantId, result.printerId));
     if (result.reason === 'PRINTER_NOT_FOUND') throw new NotFoundException({ code: result.reason });
     if (result.reason === 'PRINTER_HAS_OPEN_JOBS') throw new ConflictException({ code: result.reason });
     throw new UnprocessableEntityException({ code: result.reason });
   }
 
-  private found(printer: ShopPrinter | null): ShopPrinter {
+  private found(printer: ShopPrinter | null): PrinterResponse {
     if (!printer) throw new NotFoundException({ code: 'PRINTER_NOT_FOUND' });
-    return printer;
+    return presentPrinter(printer);
   }
 }

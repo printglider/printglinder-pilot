@@ -76,6 +76,7 @@
   - **repos separados para el frontend:** obliga a publicar y versionar paquetes en cada cambio;
   - **una sola app Next.js con secciones:** mezcla la superficie pública con la autenticada y hace más pesado el checkout.
 - **Si cambia el requisito:** si el frontend lo hiciera un tercero sin acceso al backend, se extraería esa app y se publicarían `domain` y `api-contract` en un registro privado.
+- **Ampliada por D-121:** `packages/api-contract` existe desde el bloque 7, antes que las apps, para que el vibe coder las construya contra él.
 - **Concepto:** separar por **audiencia y superficie de ataque**, no por tecnología.
 
 ### D-070 · Despliegue: API en AWS `us-east-1`, frontends en Vercel

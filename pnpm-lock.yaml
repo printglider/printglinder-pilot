@@ -215,6 +215,9 @@ importers:
       '@prisma/client':
         specifier: 7.10.1
         version: 7.10.1(prisma@7.10.1(@types/node@22.20.7)(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3))(typescript@5.9.3)
+      '@selfprint/api-contract':
+        specifier: workspace:*
+        version: link:../../packages/api-contract
       '@selfprint/db':
         specifier: workspace:*
         version: link:../../packages/db
@@ -298,6 +301,15 @@ importers:
       '@electric-sql/pglite':
         specifier: 0.6.1
         version: 0.6.1
+
+  packages/api-contract:
+    dependencies:
+      '@selfprint/domain':
+        specifier: workspace:*
+        version: link:../domain
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
 
   packages/db:
     dependencies:

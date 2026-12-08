@@ -28,7 +28,7 @@ Piezas:
 | 5 | Navegador → S3 | Sube el archivo **directamente**. No pasa ni por Vercel ni por la API | Hecho (lo hace el checkout) |
 | 6 | Checkout → API | "Subida terminada" (`POST /orders/:id/document/complete`). La API comprueba en S3 que el archivo existe y el pedido pasa a `PROCESSING`, lo que lo pone en la cola del worker | Hecho (D-081, D-083) |
 | 7 | doc-worker ↔ S3 | Descarga de `quarantine`, detecta el tipo real por los primeros bytes, comprueba límites, **regenera el PDF** (sin JavaScript, adjuntos ni formularios), cuenta las páginas y genera miniaturas. Escribe en `clean`. El pedido pasa a `READY` o `REJECTED` | Hecho (D-084, D-085) |
-| 8 | Checkout → API | `GET /orders/:id` cada 1–2 s hasta `READY` o `REJECTED`. Muestra las miniaturas con las URLs firmadas de `document.previews` | Hecho (D-086) |
+| 8 | Checkout → API | `GET /orders/:id` cada 1–2 s, solo mientras `document.stage` sea `PROCESSING` (hasta `READY` o `REJECTED`). Muestra las miniaturas con las URLs firmadas de `document.previews` | Hecho (D-086, D-126) |
 
 Por qué el worker y no el navegador ni la API:
 - **El número de páginas lo decide el worker.** El precio depende de él, y el navegador no es de fiar.
@@ -63,7 +63,7 @@ Por qué el worker y no el navegador ni la API:
 |---|---|---|---|
 | 20 | API → Proveedor | Completo: **captura**. Cancelado, caducado o rechazado: **anula**. Parcial o resultado desconocido: el dinero queda retenido y decide una persona de la tienda desde el admin (D-113). La orden se guarda en la outbox con el cambio del pedido y la ejecuta el relay, con reintentos | Hecho con el proveedor falso (D-101) |
 | 21 | API → Email | Aviso a la tienda (y recibo al cliente, si se decide) | Fase 2 (D-105). En el MVP, la tienda ve en el admin los pedidos que necesitan a una persona; el recibo lo puede mandar el proveedor de pago |
-| 22 | API → Checkout | Estado final, por el mismo polling del paso 8 | El endpoint existe |
+| 22 | API → Checkout | Estado final del pedido | Fuera del MVP (D-126): tras el 202 del pago, el checkout muestra el código corto y no consulta más. Si se quiere, `GET /orders/:id` ya lo da |
 
 ## 6. Comunicaciones permanentes
 
@@ -99,10 +99,11 @@ Por qué el worker y no el navegador ni la API:
 6. API del admin: hecho.
    - **6a** (D-111 a D-114): login detrás de una interfaz, acceso por tienda, lo que necesita a una persona y resolverlo.
    - **6b** (D-115 a D-120): roles, tienda, ubicaciones, impresoras, precios, QR y conectores.
+7. **Contrato de la API** para los frontends: hecho (D-121 a D-127). `@selfprint/api-contract` y `openapi.json`.
 
 ## Pendientes de este flujo
 
 | Tema | Quién decide |
 |---|---|
 | ¿Recibo por email al cliente? | Tech lead (negocio) |
-| Polling o SSE para el estado del pedido en el checkout | Tech lead + vibe coder |
+| ~~Polling o SSE para el estado del pedido en el checkout~~ Decidido: consultas solo mientras se revisa el archivo; nada tras el pago (D-126) | — |
