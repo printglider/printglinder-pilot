@@ -26,7 +26,7 @@ SaaS de autoservicio de impresión. Piloto en Florida (USA); MVP a mediados de f
 ## 2. Antes de escribir código: lee esto
 
 - **`docs/flujo.md`** describe el flujo completo de un pedido: quién habla con quién, en qué sentido, y qué está hecho y qué no.
-- **`docs/decisiones/`** es la memoria técnica del proyecto. Cada decisión (D-001…D-114+) explica qué, dónde, por qué y **qué tocar si cambia el requisito**.
+- **`docs/decisiones/`** es la memoria técnica del proyecto. Cada decisión (D-001…D-120+) explica qué, dónde, por qué y **qué tocar si cambia el requisito**.
   - Antes de cambiar algo, busca su decisión: `grep -rn "D-0" docs/decisiones` o busca por nombre de archivo.
   - Empieza por `README.md`, que tiene el índice, y luego el archivo del área que vas a tocar.
 - **`packages/edge-protocol/PROTOCOL.md`** describe cómo hablan la API y el conector de la tienda.
@@ -160,14 +160,25 @@ Endpoints disponibles hoy:
 | `PUT /orders/:id/options` | Elige opciones y obtiene el precio congelado (Bearer) |
 | `POST /orders/:id/payment` | Paga (Bearer + cabecera `Idempotency-Key`, una por intento). Body `{ sourceToken }`. 202: pagado y en cola para imprimir; 422: tarjeta rechazada; 503: sin respuesta del proveedor, reintentar con la **misma** clave (D-100, D-104). En local, proveedor falso: `fake-ok`, `fake-declined`, `fake-insufficient-funds`, `fake-unavailable` (D-099) |
 
-Para el admin (`docs/decisiones/admin.md`), con `Authorization: Bearer fake-admin:<auth_provider_id>` en local (D-111):
+Para el admin (`docs/decisiones/admin.md`), con `Authorization: Bearer fake-admin:<auth_provider_id>` en local (D-111). En local, `fake-admin:dev_owner` es el `OWNER` de la tienda de ejemplo. `…` abrevia `/admin/tenants/:tenantId`. Las rutas marcadas con **O** son solo para `OWNER`; un `STAFF` recibe 403 `OWNER_ONLY` (D-115):
 
 | Método y ruta | Uso |
 |---|---|
 | `GET /admin/me` | La persona y sus tiendas con su rol |
-| `GET /admin/tenants/:tenantId/attention` | Lo que necesita a una persona en esa tienda (D-114) |
-| `GET /admin/tenants/:tenantId/orders/:orderId` | Pedido, pago, intentos de impresión e historial |
-| `POST /admin/tenants/:tenantId/orders/:orderId/resolution` | `{ action: CAPTURE | VOID | REPRINT }` (D-113) |
+| `GET …/attention` | Lo que necesita a una persona en esa tienda (D-114) |
+| `GET …/orders/:orderId` | Pedido, pago, intentos de impresión e historial |
+| `POST …/orders/:orderId/resolution` | `{ action: CAPTURE | VOID | REPRINT }` (D-113) |
+| `GET …` · `PATCH …` (O) | La tienda; solo se cambian `name` y `notificationEmail` (D-116) |
+| `GET …/locations` · `POST …/locations` (O) · `PATCH …/locations/:id` (O) | Ubicaciones (D-116) |
+| `GET …/printers` · `GET …/printers/:id` | Impresoras con estado, conector y precios |
+| `POST …/printers` (O) · `PATCH …/printers/:id` (O) | Crear y cambiar; reenvía `config.sync` al conector (D-117). Sin DELETE: `enabled: false` |
+| `PUT …/printers/:id/prices` (O) | `{ minimumOrderCents, prices: [{ paperSize, colorMode, perImpressionCents }] }`, la lista entera. Límites en `SHOP_SETTING_BOUNDS` de `@selfprint/domain` (D-120) |
+| `GET …/printers/:id/qr` | `{ printerId, qrVersion, token, url }`: el admin dibuja el QR con `url` (D-119) |
+| `POST …/printers/:id/qr/reissue` (O) | QR nuevo; las pegatinas anteriores dan `QR_REVOKED` (D-119) |
+| `GET …/agents` | Conectores y su `status` (`WAITING_FOR_PAIRING`, `PAIRING_EXPIRED`, `PAIRED`, `REVOKED`) |
+| `POST …/agents` (O) | `{ locationId, name }` → `{ agentId, pairingCode, expiresAt }`. El código se muestra **una vez** (D-118) |
+| `POST …/agents/:id/pairing-code` (O) | Código nuevo (cambio de PC): la instalación actual deja de valer al instante (D-118) |
+| `POST …/agents/:id/revoke` (O) | Revocación definitiva: sus impresoras quedan sin conector y sus trabajos abiertos van a `NEEDS_ATTENTION` (D-118) |
 
 Antes del primer despliegue real: `docs/antes-de-produccion.md`.
 

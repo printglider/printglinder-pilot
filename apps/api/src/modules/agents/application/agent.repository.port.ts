@@ -42,6 +42,12 @@ export interface AgentRepository {
   recordHeartbeat(agent: AgentIdentity, printers: readonly PrinterReport[], now: Date): Promise<void>;
 
   loadConfig(agent: AgentIdentity): Promise<{ configVersion: number; printers: AgentPrinterConfig[] }>;
+
+  /**
+   * What the gateway's tick checks for a connected agent (D-117, D-118): its current key hash (null after a new
+   * pairing code), whether it was revoked, and its config_version. Null if the row is gone.
+   */
+  loadSessionState(agent: AgentIdentity): Promise<{ keyHash: string | null; revoked: boolean; configVersion: number } | null>;
 }
 
 export const AGENT_REPOSITORY = Symbol('AGENT_REPOSITORY');

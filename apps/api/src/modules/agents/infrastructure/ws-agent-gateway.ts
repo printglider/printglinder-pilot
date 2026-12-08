@@ -26,14 +26,16 @@ const MAX_FRAME_BYTES = 64 * 1024;
  * WebSocket endpoint for Edge Connectors (D-096), on the same port as the HTTP API.
  * - Authenticates on the HTTP upgrade with `Authorization: Bearer <agentKey>`: a bad key never gets a socket.
  * - One session per agent; a second connection with the same key replaces the first.
- * - Every AGENT_ACK_TIMEOUT_SECONDS: resend unacked messages and look for queued jobs (another API instance may
- *   have queued them). Every AGENT_HEARTBEAT_SECONDS: printers of silent agents go OFFLINE.
+ * - Every AGENT_ACK_TIMEOUT_SECONDS: close agents whose key was revoked or replaced, send config.sync to agents
+ *   whose printers changed, resend unacked messages and look for queued jobs (another API instance may have
+ *   decided any of it, D-117, D-118). Every AGENT_HEARTBEAT_SECONDS: printers of silent agents go OFFLINE.
  */
 @Injectable()
 export class WsAgentGateway implements AgentNotifier, OnApplicationBootstrap, OnApplicationShutdown {
   private readonly log = new Logger('AgentGateway');
   private readonly wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_BYTES });
-  private readonly sessions = new Map<string, { session: AgentSession; socket: WebSocket }>();
+  /** By agentId. keyHash: the key this socket authenticated with, to notice when the admin replaces it (D-118). */
+  private readonly sessions = new Map<string, { session: AgentSession; socket: WebSocket; keyHash: string }>();
   private readonly timers: NodeJS.Timeout[] = [];
 
   constructor(
@@ -74,12 +76,34 @@ export class WsAgentGateway implements AgentNotifier, OnApplicationBootstrap, On
     void this.sessions.get(agentId)?.session.deliverPending();
   }
 
-  /** Resend overdue reliable messages and deliver queued jobs. Public so tests can run it on demand. */
+  /** AgentNotifier: an admin changed this agent's printers (D-117). */
+  configChanged(agentId: string): void {
+    void this.sessions.get(agentId)?.session.syncConfig();
+  }
+
+  /** AgentNotifier: the admin revoked this agent or gave it a new pairing code (D-118). */
+  credentialsRevoked(agentId: string): void {
+    this.disconnectRevoked(agentId);
+  }
+
+  /**
+   * For every connected agent: close it if its key stopped working, send config.sync if its printers changed (both
+   * may have been decided on another API instance), resend overdue reliable messages and deliver queued jobs.
+   * Public so tests can run it on demand.
+   */
   async tick(): Promise<void> {
     await Promise.all(
-      [...this.sessions.values()].map(({ session }) => {
-        session.resendOverdue();
-        return session.deliverPending();
+      [...this.sessions.entries()].map(async ([agentId, { session, keyHash }]) => {
+        try {
+          const state = await this.agents.loadSessionState(session.agent);
+          if (!state || state.revoked || state.keyHash !== keyHash) return this.disconnectRevoked(agentId);
+          session.resendOverdue();
+          await session.syncConfig(state.configVersion);
+          await session.deliverPending();
+        } catch (error) {
+          // One agent's failure must not stop the others; the next tick tries again.
+          this.log.error(`tick failed for agent ${agentId}: ${error instanceof Error ? error.message : String(error)}`);
+        }
       }),
     );
   }
@@ -103,14 +127,25 @@ export class WsAgentGateway implements AgentNotifier, OnApplicationBootstrap, On
     return this.sessions.size;
   }
 
+  /** Closes an agent's socket with 4401 (pair again). Its unacked work stays in the database. */
+  private disconnectRevoked(agentId: string): void {
+    const entry = this.sessions.get(agentId);
+    if (!entry) return;
+    this.sessions.delete(agentId);
+    entry.session.dispose();
+    entry.socket.close(CLOSE.CREDENTIALS_REVOKED, 'credentials revoked: pair again');
+    this.log.warn(`agent ${agentId} disconnected: its key was revoked or replaced`);
+  }
+
   private async handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
     const path = new URL(req.url ?? '/', 'http://localhost').pathname;
     if (path !== AGENT_WS_PATH) return refuse(socket, 404, 'Not Found');
 
     const header = req.headers.authorization;
-    const agent = header?.startsWith('Bearer ') ? await this.agents.findByKeyHash(hashAgentSecret(header.slice(7))) : null;
+    const keyHash = header?.startsWith('Bearer ') ? hashAgentSecret(header.slice(7)) : null;
+    const agent = keyHash ? await this.agents.findByKeyHash(keyHash) : null;
     // Unknown, revoked and missing keys look the same from outside.
-    if (!agent) return refuse(socket, 401, 'Unauthorized');
+    if (!agent || !keyHash) return refuse(socket, 401, 'Unauthorized');
 
     this.wss.handleUpgrade(req, socket, head, (ws) => {
       const previous = this.sessions.get(agent.agentId);
@@ -132,7 +167,7 @@ export class WsAgentGateway implements AgentNotifier, OnApplicationBootstrap, On
           ackTimeoutSeconds: this.env.AGENT_ACK_TIMEOUT_SECONDS,
         },
       );
-      this.sessions.set(agent.agentId, { session, socket: ws });
+      this.sessions.set(agent.agentId, { session, socket: ws, keyHash });
       this.log.log(`agent ${agent.agentId} connected`);
 
       ws.on('message', (data, isBinary) => {

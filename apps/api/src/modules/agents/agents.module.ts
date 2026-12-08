@@ -26,6 +26,10 @@ import { WsAgentGateway } from './infrastructure/ws-agent-gateway.js';
     { provide: PRINT_JOB_REPOSITORY, useClass: PrismaPrintJobRepository },
     { provide: JOB_DOCUMENT_URLS, useClass: S3JobDocumentUrls },
   ],
-  exports: [DispatchPrintJob], // the payment flow queues the order once the payment is authorized (D-102)
+  exports: [
+    DispatchPrintJob, // the payment flow queues the order once the payment is authorized (D-102)
+    RecordJobEvent, // the admin marks the jobs of a revoked connector UNKNOWN (D-118)
+    AGENT_NOTIFIER, // the admin tells the gateway about printer changes and revoked keys (D-117, D-118)
+  ],
 })
 export class AgentsModule {}

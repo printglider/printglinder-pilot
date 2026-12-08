@@ -71,9 +71,10 @@ Por qué el worker y no el navegador ni la API:
 |---|---|---|
 | Conector → API | `POST /agent/v1/pair`, una vez, con el código de 8 caracteres del admin (en local, lo muestra `docker compose logs setup`) | Hecho (D-091) |
 | Conector → API | `heartbeat`. Con 3 seguidos perdidos, la impresora pasa a `OFFLINE` y el checkout deja de aceptar pedidos | Hecho (D-092) |
-| API → Conector | `config.sync`: impresoras y su configuración, tras cada `hello` | Hecho (D-096). Reenviarlo cuando el admin cambie una impresora: bloque 6 |
+| API → Conector | `config.sync`: impresoras y su configuración, tras cada `hello` y cada vez que el admin cambia una de sus impresoras | Hecho (D-096, D-117) |
+| API → Conector | Cierre `4401` al revocarlo o al darle un código nuevo desde el admin: debe emparejarse otra vez | Hecho (D-118) |
 | Admin ↔ API | Login, tiendas del usuario, lo que necesita a una persona, detalle del pedido y resolver `NEEDS_ATTENTION`/`PARTIAL` (cobrar, anular, reimprimir) | Hecho, 6a (D-111 a D-114). Login falso en local; Clerk antes de producción |
-| Admin ↔ API | Tiendas, ubicaciones, impresoras, precios, emparejar y revocar conectores, generar QR | Por hacer (6b) |
+| Admin ↔ API | Tienda, ubicaciones, impresoras, precios, QR, emparejar y revocar conectores, con permisos por rol | Hecho, 6b (D-115 a D-120). El alta de tiendas la hace la plataforma (D-116) |
 
 ## 7. Trabajos en segundo plano
 
@@ -95,7 +96,9 @@ Por qué el worker y no el navegador ni la API:
 3. **Gateway del conector**: hecho (D-090 a D-098). La impresora simulada y el conector quedan para el vibe coder.
 4. **Pagos**: hecho con el proveedor falso (D-099 a D-104). Falta el proveedor real (Square o Stripe).
 5. **Barridos periódicos**: hecho (D-105 a D-110). La outbox general, pg-boss y los emails pasan a la fase 2.
-6. API del admin. **6a hecho** (D-111 a D-114): login detrás de una interfaz, acceso por tienda, lo que necesita a una persona y resolverlo. **6b**: impresoras, precios, QR y conectores.
+6. API del admin: hecho.
+   - **6a** (D-111 a D-114): login detrás de una interfaz, acceso por tienda, lo que necesita a una persona y resolverlo.
+   - **6b** (D-115 a D-120): roles, tienda, ubicaciones, impresoras, precios, QR y conectores.
 
 ## Pendientes de este flujo
 

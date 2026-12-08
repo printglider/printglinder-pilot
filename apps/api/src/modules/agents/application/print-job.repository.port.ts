@@ -88,14 +88,23 @@ export interface PrintJobRepository {
     job: JobUpdate | null;
     order: { orderId: string; expectedVersion: number; from: OrderStatus; to: OrderStatus; reason: string; data: Record<string, string | number | null> } | null;
     now: Date;
+    /** Who the order history names. Default `agent:<agentId>`; a person when they decided it (revoking, D-118). */
+    actor?: string;
   }): Promise<boolean>;
 }
 
 export const PRINT_JOB_REPOSITORY = Symbol('PRINT_JOB_REPOSITORY');
 
-/** Tells the gateway that an agent has new work, so a connected socket gets it right away. */
+/**
+ * Tells the gateway that something changed for an agent, so a socket connected to THIS instance reacts right away.
+ * A socket on another instance catches up on that instance's next tick, from the database (D-096, D-117, D-118).
+ */
 export interface AgentNotifier {
   jobsAvailable(agentId: string): void;
+  /** Its printers changed (config_version went up): send config.sync again. */
+  configChanged(agentId: string): void;
+  /** Its key no longer works (revoked, or replaced by a new pairing code): close the socket with 4401. */
+  credentialsRevoked(agentId: string): void;
 }
 
 export const AGENT_NOTIFIER = Symbol('AGENT_NOTIFIER');

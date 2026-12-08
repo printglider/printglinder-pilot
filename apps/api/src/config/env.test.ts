@@ -43,3 +43,18 @@ describe('edge agent settings', () => {
     expect(() => loadEnv(prod)).toThrow(/ADMIN_AUTH_PROVIDER/);
   });
 });
+
+describe('CHECKOUT_BASE_URL (D-119)', () => {
+  it('defaults to the local checkout and takes an exact origin', () => {
+    expect(loadEnv(base).CHECKOUT_BASE_URL).toBe('http://localhost:3001');
+    expect(loadEnv({ ...base, CHECKOUT_BASE_URL: 'https://print.example.com' }).CHECKOUT_BASE_URL).toBe('https://print.example.com');
+  });
+
+  it.each(['https://print.example.com/', 'https://print.example.com/q', 'print.example.com'])('rejects %s', (value) => {
+    expect(() => loadEnv({ ...base, CHECKOUT_BASE_URL: value })).toThrow(/CHECKOUT_BASE_URL/);
+  });
+
+  it('must be https:// in production, so the default never reaches a sticker', () => {
+    expect(() => loadEnv({ ...base, NODE_ENV: 'production', SALES_TAX_BPS: '700' })).toThrow(/CHECKOUT_BASE_URL/);
+  });
+});

@@ -12,11 +12,15 @@ Source of truth: `src/messages.ts` (Zod). The JSON Schema files in `json-schema/
    The connection is always outbound from the shop: no open ports, works behind NAT and firewalls.
    A missing, wrong or revoked key is refused during the HTTP upgrade with `401`: the socket never opens. Do not retry a 401 in a loop; the connector needs to be paired again.
 3. The connector sends `hello`; the cloud answers `welcome`, then `config.sync`. Any other first message closes the socket.
+   The cloud sends `config.sync` again whenever the shop changes one of this connector's printers in the admin (D-117).
+   Each one carries the **full** printer list and a higher `configVersion`: apply it whole, and ignore a `config.sync`
+   whose `configVersion` is lower than the one already applied.
 4. Reconnection uses exponential backoff with jitter: 1 s, 2 s, 4 s… up to a 60 s cap.
 5. Close codes sent by the cloud:
 
 | Code | Meaning | What the connector does |
 |---|---|---|
+| 4401 | The key was revoked, or the shop issued a new pairing code for this connector (admin, D-118) | **Do not reconnect.** Delete the stored key and ask for a new pairing code |
 | 4400 | First message was not `hello` | Fix the connector; reconnect sends `hello` first |
 | 4403 | `hello.agentId` does not match the key | Stop; stored credentials are inconsistent |
 | 4409 | Another connection with the same key replaced this one | Do not reconnect in a tight loop: two installs share a key |
@@ -95,7 +99,7 @@ The rule is implemented in `@selfprint/domain` → `decideJobEvent`. Duplicated 
 
 With the backend running (`docker compose up -d --build --wait`, see the repo README/AGENTS.md):
 
-1. `docker compose logs setup` prints a pairing code for the demo shop's connector (valid 15 min). For a new one: `docker compose run --rm -e REPAIR_AGENT=1 setup`.
+1. `docker compose logs setup` prints a pairing code for the demo shop's connector (valid 15 min). For a new one: `docker compose run --rm -e REPAIR_AGENT=1 setup`, or from the admin API: `POST /admin/tenants/<shop>/agents/<agent>/pairing-code` with `Authorization: Bearer fake-admin:dev_owner`.
 2. `POST http://localhost:3000/agent/v1/pair` with that code returns the key and `wsUrl` = `ws://localhost:3000/agent/v1` (plain `ws://` only in local; production is `wss://`).
 3. To get a job: create an order from the QR in the same logs, upload a file, choose options, then pay with the fake provider: `POST /orders/:id/payment` with the order token, an `Idempotency-Key` header and `{"sourceToken": "fake-ok"}`. The order goes `QUEUED` and the connector receives `job.dispatch`. The download URL points to `http://localhost:9000` (local S3).
 4. `GET /orders/:id` shows how the order reacts to each event the connector sends.

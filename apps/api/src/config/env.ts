@@ -38,6 +38,14 @@ const EnvSchema = z
     UPLOAD_URL_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(600),
     /** How long a preview image URL stays valid; the checkout gets fresh ones on every GET (D-086). */
     PREVIEW_URL_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(600),
+    /**
+     * Origin of the checkout, without a trailing slash. Every printer's QR is `<CHECKOUT_BASE_URL>/q/<token>`
+     * (D-119). Changing it in production means reprinting every sticker. https:// is required there.
+     */
+    CHECKOUT_BASE_URL: z
+      .url()
+      .refine((o) => URL.canParse(o) && new URL(o).origin === o, 'must be an exact origin, e.g. http://localhost:3001')
+      .default('http://localhost:3001'),
     /** Public WebSocket URL handed to a connector when it pairs (D-091). */
     AGENT_WS_URL: z.string().regex(/^wss?:\/\/\S+$/).refine(URL.canParse, 'must be a URL').default('ws://localhost:3000/agent/v1'),
     /** How often a connector must send a heartbeat; 3 missed in a row mark its printers OFFLINE (D-092). */
@@ -88,6 +96,9 @@ const EnvSchema = z
     }
     if (env.NODE_ENV === 'production' && env.ADMIN_AUTH_PROVIDER === 'fake') {
       ctx.addIssue({ code: 'custom', path: ['ADMIN_AUTH_PROVIDER'], message: 'the fake admin login is not allowed in production' });
+    }
+    if (env.NODE_ENV === 'production' && !env.CHECKOUT_BASE_URL.startsWith('https://')) {
+      ctx.addIssue({ code: 'custom', path: ['CHECKOUT_BASE_URL'], message: 'must be https:// in production' });
     }
     if (env.NODE_ENV === 'production' && !env.AGENT_WS_URL.startsWith('wss://')) {
       ctx.addIssue({ code: 'custom', path: ['AGENT_WS_URL'], message: 'must be wss:// in production' });

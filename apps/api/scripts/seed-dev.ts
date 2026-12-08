@@ -58,7 +58,7 @@ try {
       county: 'Miami-Dade',
     },
   });
-  // Stands in for the admin panel (block 6): an agent for the location, with a one-time pairing code.
+  // Saves a trip to the admin (POST /admin/tenants/:id/agents, D-118): an agent for the location, with a one-time pairing code.
   // The printer stays ONLINE until a connector connects for the first time; from then on, heartbeats decide (D-092).
   const existingAgent = await db.edgeAgent.findUnique({ where: { id: ids.agent }, select: { keyHash: true } });
   let pairingCode: string | null = null;
@@ -119,7 +119,7 @@ try {
   const ring = JSON.parse(keyringJson) as { currentKid: number; keys: Record<string, string> };
   const keyring = createKeyring(ring.currentKid, Object.fromEntries(Object.entries(ring.keys).map(([k, v]) => [Number(k), v])));
   const token = signQrToken({ printerId: printer.id, tenantId: ids.tenant, qrVersion: printer.qrVersion }, keyring);
-  const base = process.env['CHECKOUT_BASE_URL'] ?? 'http://localhost:3000';
+  const base = process.env['CHECKOUT_BASE_URL'] ?? 'http://localhost:3001'; // same default as the API (D-119)
   console.log(`Seeded. QR for "${printer.name}":\n${base}/q/${token}`);
   console.log(
     pairingCode

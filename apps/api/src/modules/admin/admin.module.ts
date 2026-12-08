@@ -4,23 +4,38 @@ import { AgentsModule } from '../agents/agents.module.js';
 import { SweepsModule } from '../sweeps/sweeps.module.js';
 import { ADMIN_IDENTITY, type AdminIdentityVerifier } from './application/admin-identity.port.js';
 import { ADMIN_REPOSITORY } from './application/admin.repository.port.js';
+import { ManageAgents } from './application/manage-agents.use-case.js';
+import { ManagePrinters } from './application/manage-printers.use-case.js';
+import { PrinterQrCodes } from './application/printer-qr.use-case.js';
 import { ResolveOrder } from './application/resolve-order.use-case.js';
+import { SHOP_SETUP_REPOSITORY } from './application/shop-setup.repository.port.js';
+import { AdminAgentsController } from './http/admin-agents.controller.js';
 import { AdminAuthGuard } from './http/admin-auth.guard.js';
+import { AdminPrintersController } from './http/admin-printers.controller.js';
+import { AdminShopController } from './http/admin-shop.controller.js';
 import { AdminController } from './http/admin.controller.js';
 import { FakeAdminIdentity } from './infrastructure/fake-admin-identity.js';
 import { PrismaAdminRepository } from './infrastructure/prisma-admin.repository.js';
+import { PrismaShopSetupRepository } from './infrastructure/prisma-shop-setup.repository.js';
 
 /**
- * API of the shop's admin (block 6). Decisions: docs/decisiones/admin.md (D-111 to D-114).
- * 6a: login behind a port, access per shop, attention summary, order detail and resolution.
+ * API of the shop's admin (block 6). Decisions: docs/decisiones/admin.md.
+ * 6a (D-111 to D-114): login behind a port, access per shop, attention summary, order detail and resolution.
+ * 6b (D-115 to D-120): roles, the shop and its locations, printers, prices, QR and connectors.
  */
 @Module({
-  imports: [AgentsModule, SweepsModule], // DispatchPrintJob (reprint); AttentionReport
-  controllers: [AdminController],
+  // AgentsModule: DispatchPrintJob (reprint), RecordJobEvent and the gateway's notifier (connectors).
+  // SweepsModule: AttentionReport.
+  imports: [AgentsModule, SweepsModule],
+  controllers: [AdminController, AdminShopController, AdminPrintersController, AdminAgentsController],
   providers: [
     ResolveOrder,
+    ManagePrinters,
+    ManageAgents,
+    PrinterQrCodes,
     AdminAuthGuard,
     { provide: ADMIN_REPOSITORY, useClass: PrismaAdminRepository },
+    { provide: SHOP_SETUP_REPOSITORY, useClass: PrismaShopSetupRepository },
     {
       provide: ADMIN_IDENTITY,
       inject: [ENV],

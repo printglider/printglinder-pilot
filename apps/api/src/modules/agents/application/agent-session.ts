@@ -10,6 +10,8 @@ import type { RecordJobEvent } from './record-job-event.use-case.js';
 
 /** WebSocket close codes the gateway uses (4000-4999 is the range for applications). */
 export const CLOSE = {
+  /** The key was revoked or replaced by a new pairing code from the admin: pair again, do not reconnect (D-118). */
+  CREDENTIALS_REVOKED: 4401,
   HELLO_REQUIRED: 4400,
   AGENT_MISMATCH: 4403,
   REPLACED: 4409,
@@ -49,6 +51,9 @@ export class AgentSession {
   private readonly dispatching = new Map<string, string>();
   /** Jobs the agent confirmed receiving in this session (ack or job.accepted): never dispatched again here. */
   private readonly delivered = new Set<string>();
+  /** configVersion of the last config.sync sent in this session, and its message id while it is not acked. */
+  private configVersionSent = 0;
+  private configMessageId: string | null = null;
   private queue: Promise<void> = Promise.resolve();
 
   readonly agent: AgentIdentity;
@@ -77,6 +82,19 @@ export class AgentSession {
           await this.sendDispatch(job);
         }
       }
+    });
+  }
+
+  /**
+   * An admin changed this agent's printers (D-117). Sends config.sync if the database holds a newer configVersion
+   * than the last one sent. `knownVersion` (read by the gateway's tick) skips the query when nothing changed.
+   * Before hello there is nothing to do: hello sends the current config anyway.
+   */
+  syncConfig(knownVersion?: number): Promise<void> {
+    return this.enqueue(async () => {
+      if (!this.helloReceived || (knownVersion !== undefined && knownVersion <= this.configVersionSent)) return;
+      const config = await this.deps.agents.loadConfig(this.agent);
+      if (config.configVersion > this.configVersionSent) this.sendConfig(config);
     });
   }
 
@@ -179,9 +197,18 @@ export class AgentSession {
       heartbeatIntervalSec: this.deps.heartbeatSeconds,
       ackTimeoutSec: this.deps.ackTimeoutSeconds,
     });
-    const config = await this.deps.agents.loadConfig(this.agent);
-    this.send('config.sync', config);
+    this.sendConfig(await this.deps.agents.loadConfig(this.agent));
     await this.reconcile(new Set(inFlight.map((j) => j.jobId)));
+  }
+
+  /**
+   * A newer config.sync supersedes an older one still waiting for its ack: the older one is not resent, so the
+   * connector never applies an old printer list after a new one (it also ignores a lower configVersion, PROTOCOL.md).
+   */
+  private sendConfig(config: { configVersion: number; printers: unknown[] }): void {
+    if (this.configMessageId) this.pending.delete(this.configMessageId);
+    this.configVersionSent = config.configVersion;
+    this.configMessageId = this.send('config.sync', config);
   }
 
   /**
@@ -213,6 +240,7 @@ export class AgentSession {
     const entry = this.pending.get(ackOf);
     if (!entry) return;
     this.pending.delete(ackOf);
+    if (ackOf === this.configMessageId) this.configMessageId = null;
     if (entry.jobId) this.markDelivered(entry.jobId);
   }
 

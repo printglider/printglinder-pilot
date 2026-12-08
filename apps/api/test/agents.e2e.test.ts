@@ -205,12 +205,17 @@ describe('edge agent gateway: pair -> connect -> config -> heartbeat -> jobs', (
           { printerId: OTHER_PRINTER, status: 'OFFLINE', reasons: [], queuedJobs: null }, // not this agent's
         ],
       });
-      await expect.poll(async () => (await sql<{ status: string }>('SELECT status FROM printers WHERE id = $1', [PRINTER]))[0]!.status, { timeout: 5000 }).toBe('ERROR');
-      const rows = await sql<{ id: string; status: string; status_reasons: string[] }>('SELECT id, status, status_reasons FROM printers ORDER BY id');
-      expect(rows).toEqual([
-        { id: PRINTER, status: 'ERROR', status_reasons: ['media-empty'] },
-        { id: OTHER_PRINTER, status: 'ONLINE', status_reasons: [] },
-      ]);
+      // Wait for the whole final state, not one column: PGlite shares one session between this test and the API
+      // (D-090), so a read can land between two statements of the heartbeat's transaction (status already ERROR,
+      // reasons not yet). Real Postgres never shows another connection uncommitted rows.
+      await expect
+        .poll(() => sql<{ id: string; status: string; status_reasons: string[] }>('SELECT id, status, status_reasons FROM printers ORDER BY id'), {
+          timeout: 5000,
+        })
+        .toEqual([
+          { id: PRINTER, status: 'ERROR', status_reasons: ['media-empty'] },
+          { id: OTHER_PRINTER, status: 'ONLINE', status_reasons: [] },
+        ]);
 
       c.send('heartbeat', { printers: [{ printerId: PRINTER, status: 'ONLINE', reasons: [], queuedJobs: 0 }] });
       await expect.poll(async () => (await sql<{ status: string }>('SELECT status FROM printers WHERE id = $1', [PRINTER]))[0]!.status, { timeout: 5000 }).toBe('ONLINE');

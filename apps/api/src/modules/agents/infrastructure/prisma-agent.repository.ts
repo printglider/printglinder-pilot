@@ -89,4 +89,11 @@ export class PrismaAgentRepository implements AgentRepository {
       };
     });
   }
+
+  loadSessionState(agent: AgentIdentity): Promise<{ keyHash: string | null; revoked: boolean; configVersion: number } | null> {
+    return this.tenantDb.run(agent.tenantId, async (tx) => {
+      const a = await tx.edgeAgent.findUnique({ where: { id: agent.agentId }, select: { keyHash: true, revokedAt: true, configVersion: true } });
+      return a && { keyHash: a.keyHash, revoked: a.revokedAt !== null, configVersion: a.configVersion };
+    });
+  }
 }

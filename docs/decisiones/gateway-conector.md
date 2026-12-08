@@ -58,7 +58,7 @@ Tests: `test/agents.e2e.test.ts` (con WebSocket real) y los unitarios junto a ca
   - `wsUrl` sale de `AGENT_WS_URL`, que en producción debe ser `wss://`.
 - **Dónde:** `pair-agent.use-case.ts`, `agent-secrets.ts`, `agent-pairing.controller.ts`, `config/env.ts`.
 - **Por qué SHA-256 sin sal:** el código y la clave son aleatorios y largos. No hay contraseña humana que adivinar desde el hash, que es para lo que sirven bcrypt o argon2.
-- **En local:** hasta que exista el admin (bloque 6), el seed crea el conector de la tienda de ejemplo y muestra un código en `docker compose logs setup`. Para generar otro: `docker compose run --rm -e REPAIR_AGENT=1 setup`.
+- **En local:** el seed crea el conector de la tienda de ejemplo y muestra un código en `docker compose logs setup`. Para generar otro: `docker compose run --rm -e REPAIR_AGENT=1 setup`, o desde el admin (`POST /admin/tenants/:id/agents/:agentId/pairing-code`, D-118).
 - **Pendiente:** limitar los intentos en `/agent/v1/pair`, igual que en `/q/:token` (Pendientes de `api.md`).
 - **Concepto:** *bootstrap token*. Un secreto corto, temporal y de un solo uso se cambia por uno largo y permanente.
 
@@ -123,7 +123,7 @@ Tests: `test/agents.e2e.test.ts` (con WebSocket real) y los unitarios junto a ca
 - **Por qué la base de datos como cola:** un trabajo encolado no se pierde aunque el socket esté caído o el conector esté conectado a otra instancia de la API. El sondeo cuesta una consulta por conector conectado cada 10 s, nada a la escala del piloto.
 - **Alternativa descartada:** `LISTEN/NOTIFY` de Postgres o Redis pub/sub para avisar a la instancia correcta. Es más inmediato, pero añade piezas. Se puede añadir más adelante sin quitar el sondeo, que sigue siendo la red de seguridad.
 - **Si cambia el requisito:**
-  - para revocar un conector conectado, el admin (bloque 6) debe además cerrar su socket. Hoy la revocación solo impide la siguiente conexión;
+  - para revocar un conector conectado, el admin (bloque 6) debe además cerrar su socket. Hecho en D-118: cierre `4401`, al instante en esta instancia y en el siguiente `tick` en las demás. El `tick` también reenvía `config.sync` cuando cambian las impresoras (D-117);
   - en AWS, el balanceador debe permitir WebSocket y un *idle timeout* mayor que el intervalo de heartbeat.
 - **Concepto:** autenticar antes de aceptar la conexión. Un socket abierto ya consume recursos, así que se rechaza lo antes posible.
 
@@ -155,7 +155,6 @@ Tests: `test/agents.e2e.test.ts` (con WebSocket real) y los unitarios junto a ca
 | Tema | Quién decide | Dónde impacta |
 |---|---|---|
 | Limitar intentos en `POST /agent/v1/pair` | Tech lead + architect | `main.ts` o WAF (junto con `/q/:token`) |
-| Cerrar el socket de un conector al revocarlo | Tech lead | Admin (bloque 6) + `WsAgentGateway` |
 | Avisar a una persona de los `CONFLICT` y de los pedidos `NEEDS_ATTENTION` | Tech lead | Admin (bloque 6); email en la fase 2 (D-105) |
 | Balanceador con WebSocket e *idle timeout* > heartbeat | Architect | Terraform (ALB) |
 | `job.cancel`: cancelar un pedido `QUEUED` antes de que se imprima | Tech lead (negocio) | Ya en Pendientes de `domain.md` |

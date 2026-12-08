@@ -10,4 +10,5 @@ export * from './pricing/price-list.ts';
 export * from './pricing/tax-policy.ts';
 export * from './pricing/quote.ts';
 export * from './pricing/platform-fee.ts';
+export * from './pricing/setting-bounds.ts';
 export * from './documents/upload-policy.ts';

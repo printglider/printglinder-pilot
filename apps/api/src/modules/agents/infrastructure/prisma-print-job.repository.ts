@@ -107,6 +107,7 @@ export class PrismaPrintJobRepository implements PrintJobRepository {
     job: JobUpdate | null;
     order: { orderId: string; expectedVersion: number; from: OrderStatus; to: OrderStatus; reason: string; data: Record<string, string | number | null> } | null;
     now: Date;
+    actor?: string;
   }): Promise<boolean> {
     const { agent, job, order, now } = input;
     return this.tenantDb.run(agent.tenantId, async (tx) => {
@@ -122,7 +123,7 @@ export class PrismaPrintJobRepository implements PrintJobRepository {
             orderId: order.orderId,
             fromStatus: order.from,
             toStatus: order.to,
-            actor: `agent:${agent.agentId}`,
+            actor: input.actor ?? `agent:${agent.agentId}`,
             reason: order.reason,
             data: order.data,
           },

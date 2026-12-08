@@ -23,7 +23,8 @@ export class RecordJobEvent {
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
-  async execute(agent: AgentIdentity, jobId: string, report: AgentJobReport): Promise<RecordJobEventResult> {
+  /** `actor`: who the order history names, when it is not the connector itself (a person revoking it, D-118). */
+  async execute(agent: AgentIdentity, jobId: string, report: AgentJobReport, actor?: string): Promise<RecordJobEventResult> {
     // Optimistic lock on the order: if a customer or another message moved it meanwhile, read again.
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       const job = await this.jobs.findForEvent(agent, jobId);
@@ -68,7 +69,7 @@ export class RecordJobEvent {
           : null;
 
       if (!jobUpdate && !orderChange) return decision.action === 'CONFLICT' ? 'CONFLICT' : 'IGNORED';
-      const saved = await this.jobs.saveEvent({ agent, jobId, job: jobUpdate, order: orderChange, now: this.clock.now() });
+      const saved = await this.jobs.saveEvent({ agent, jobId, job: jobUpdate, order: orderChange, now: this.clock.now(), ...(actor ? { actor } : {}) });
       if (saved) return decision.action === 'CONFLICT' ? 'CONFLICT' : 'APPLIED';
     }
     // Still racing after several tries: do not ack, the connector will resend and we try again.

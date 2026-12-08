@@ -12,7 +12,7 @@ Al desplegar, revisar esta lista junto con los Pendientes de cada archivo de `do
 | **Proveedor de pago real (Square o Stripe):** adaptador de `PaymentGateway` con `authorize`, `capture`, `void`, `lookup` y `parseWebhook`; OAuth de cada tienda | `modules/payments` | D-099, D-107 |
 | `SALES_TAX_BPS` fijado a propósito (y la regla fiscal real de Florida) | `config/env.ts` | D-063 |
 | `AGENT_WS_URL` con `wss://` | `config/env.ts` | D-091 |
-
+| `CHECKOUT_BASE_URL` con el dominio definitivo del checkout y `https://`: va dentro de cada QR impreso | `config/env.ts` | D-119 |
 ## Infraestructura (arquitecto)
 
 | Qué | Decisión |
@@ -30,5 +30,6 @@ Al desplegar, revisar esta lista junto con los Pendientes de cada archivo de `do
 |---|---|
 | Límite de intentos en `/q/:token` y `/agent/v1/pair` | `api.md`, `gateway-conector.md` |
 | Logs estructurados con request id | `api.md` |
+| Crear la tienda piloto y su `OWNER` con un script de plataforma: el admin no crea tiendas | D-116 |
 | Invitar a los empleados de la tienda piloto (usuarios y membresías) | D-112 |
 | CI en GitHub Actions antes del primer despliegue | `proyecto.md` |
