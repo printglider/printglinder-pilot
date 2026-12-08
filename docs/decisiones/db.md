@@ -171,6 +171,9 @@ El esquema está en `packages/db/prisma/schema.prisma` y las migraciones en `pac
 - **Por qué:** el worker también necesita probar su SQL contra un Postgres real (`FOR UPDATE SKIP LOCKED`, el trigger de solo inserción de D-034). Copiar el helper lo desincronizaría.
 - **Regla:** solo se importa desde tests. El código de producción importa `@selfprint/db`.
 - **Lo aprendido:** el trigger de D-034 impide borrar `order_events` también en los tests. Por eso cada test usa pedidos nuevos en lugar de vaciar las tablas.
+- **Ampliado (D-090):** incluye el rol `test_system` (`BYPASSRLS`) para probar el código que usa `SystemDb`. Se activa con `SET LOCAL ROLE` dentro de una transacción.
+
+La migración `20261208000000_agent_gateway` (columna `documents.clean_size_bytes`) está explicada en D-095, en `gateway-conector.md`.
 
 ## Pendientes
 

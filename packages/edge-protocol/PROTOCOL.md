@@ -10,8 +10,20 @@ Source of truth: `src/messages.ts` (Zod). The JSON Schema files in `json-schema/
    The key is stored on the device (file with 0600 permissions); the cloud stores only its hash.
 2. **Socket:** the connector opens `wss://<api>/agent/v1` with `Authorization: Bearer <agentKey>`.
    The connection is always outbound from the shop: no open ports, works behind NAT and firewalls.
-3. The connector sends `hello`; the cloud answers `welcome`, then `config.sync`.
+   A missing, wrong or revoked key is refused during the HTTP upgrade with `401`: the socket never opens. Do not retry a 401 in a loop; the connector needs to be paired again.
+3. The connector sends `hello`; the cloud answers `welcome`, then `config.sync`. Any other first message closes the socket.
 4. Reconnection uses exponential backoff with jitter: 1 s, 2 s, 4 s… up to a 60 s cap.
+5. Close codes sent by the cloud:
+
+| Code | Meaning | What the connector does |
+|---|---|---|
+| 4400 | First message was not `hello` | Fix the connector; reconnect sends `hello` first |
+| 4403 | `hello.agentId` does not match the key | Stop; stored credentials are inconsistent |
+| 4409 | Another connection with the same key replaced this one | Do not reconnect in a tight loop: two installs share a key |
+| 4503 | Server shutting down (deploy) | Reconnect with backoff |
+| 1003 | Binary frame received | Send JSON text frames only |
+
+   Frames are limited to 64 KiB.
 
 ## 2. Envelope
 
@@ -60,7 +72,8 @@ sequenceDiagram
 6. `job.cancel` only takes effect in `RECEIVED` or `DOWNLOADING`. Later, the connector ignores it and reports the real outcome.
 7. On reconnect, `hello.inFlightJobs` lists every job not yet closed, with its local state. The cloud then reconciles:
    - jobs the agent does not know about are resent;
-   - jobs the agent knows about wait for their final event.
+   - jobs the agent knows about wait for their final event;
+   - a job the agent had **accepted** but no longer lists is never resent (it may have printed): the cloud marks it `UNKNOWN` and a person decides. So the SQLite store must survive restarts.
 8. Local files are deleted when the job reaches a final state, and never kept longer than 24 h.
 
 ## 6. Agent event → order state
@@ -78,7 +91,16 @@ The rule is implemented in `@selfprint/domain` → `decideJobEvent`. Duplicated 
 
 (*) A rejection guarantees nothing was printed, so it could be cancelled and voided automatically. That is pending a business decision (see `docs/decisiones/domain.md`).
 
-## 7. Known limits
+## 7. Local development
+
+With the backend running (`docker compose up -d --build --wait`, see the repo README/AGENTS.md):
+
+1. `docker compose logs setup` prints a pairing code for the demo shop's connector (valid 15 min). For a new one: `docker compose run --rm -e REPAIR_AGENT=1 setup`.
+2. `POST http://localhost:3000/agent/v1/pair` with that code returns the key and `wsUrl` = `ws://localhost:3000/agent/v1` (plain `ws://` only in local; production is `wss://`).
+3. To get a job: create an order from the QR in the same logs, upload a file, choose options, then `POST /dev/orders/:id/simulate-payment` with the order token. The order goes `QUEUED` and the connector receives `job.dispatch`. The download URL points to `http://localhost:9000` (local S3).
+4. `GET /orders/:id` shows how the order reacts to each event the connector sends.
+
+## 8. Known limits
 
 - `impressionsCompleted` depends on the printer's firmware. Some models do not report it, or report it only once the job finishes. Null means "unknown", never 0.
 - When a printer has Job Accounting (Kyocera) or Account Track (Konica Minolta) enabled, it may hold jobs that have no account code. That would surface as a `job.failed` with an IPP `errorCode`. It has to be checked with the pilot store.

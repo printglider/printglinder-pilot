@@ -23,6 +23,9 @@ export interface TestDatabase {
 
 const migrationsDir = fileURLToPath(MIGRATIONS_DIR);
 
+/** Role with BYPASSRLS for tests of cross-tenant code: `SET LOCAL ROLE` to it inside a transaction. */
+export const SYSTEM_ROLE = 'test_system';
+
 export async function startTestDatabase(port: number): Promise<TestDatabase> {
   const db = new PGlite();
   for (const dir of readdirSync(migrationsDir).filter((d) => /^\d+_/.test(d)).sort()) {
@@ -32,6 +35,12 @@ export async function startTestDatabase(port: number): Promise<TestDatabase> {
     CREATE ROLE app_user NOLOGIN;
     GRANT USAGE ON SCHEMA public TO app_user;
     GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO app_user;
+    -- Stand-in for selfprint_system (BYPASSRLS). PGlite has a single session, so code that needs the system
+    -- role switches to it per transaction with SET LOCAL ROLE (see SYSTEM_ROLE); hence the membership.
+    CREATE ROLE ${SYSTEM_ROLE} NOLOGIN BYPASSRLS;
+    GRANT USAGE ON SCHEMA public TO ${SYSTEM_ROLE};
+    GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${SYSTEM_ROLE};
+    GRANT ${SYSTEM_ROLE} TO app_user;
   `);
 
   const server = new PGLiteSocketServer({ db, port, host: '127.0.0.1' });

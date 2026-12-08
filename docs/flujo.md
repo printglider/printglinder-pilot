@@ -50,12 +50,12 @@ Por qué el worker y no el navegador ni la API:
 
 | # | Sentido | Qué | Estado |
 |---|---|---|---|
-| 14 | — | ¿Pagar dispara la impresión o hay un botón "Imprimir" aparte? **Pendiente de decidir** (ver abajo) | Pendiente |
-| 15 | API | En una transacción: pedido → `QUEUED`, se crea el `PrintJob` y un evento en el outbox | Por hacer (bloque 3) |
-| 16 | API → Conector | `job.dispatch` por WebSocket con una URL prefirmada de descarga, el `sha256` y las opciones | Contrato hecho; servidor por hacer (bloque 3) |
+| 14 | — | **Pagar = imprimir**: al autorizarse el pago, el pedido va a la impresora sin más pasos. Hasta el bloque 4, `POST /dev/orders/:id/simulate-payment` hace de pago | Decidido (D-093, D-094) |
+| 15 | API | En una transacción: pedido → `QUEUED`, se crea el `PrintJob` (`DISPATCHED`) y el evento del historial. El evento del outbox llega en el bloque 5 | Hecho (D-093) |
+| 16 | API → Conector | `job.dispatch` por WebSocket con una URL prefirmada de descarga, el `sha256` y las opciones | Hecho (D-096). Si el conector no está conectado, el trabajo espera en la base de datos |
 | 17 | Conector → S3 | Descarga con esa URL (el conector **no tiene credenciales de AWS**) y comprueba el `sha256` | Contrato hecho |
 | 18 | Conector → Impresora | IPP Print-Job | Del conector |
-| 19 | Conector → API | `job.accepted`, `job.progress` y al final `job.completed`, `job.failed` o `job.rejected` | Contrato hecho; servidor por hacer |
+| 19 | Conector → API | `job.accepted`, `job.progress` y al final `job.completed`, `job.failed` o `job.rejected`. El pedido pasa a `PRINTING`, `COMPLETED`, `PARTIAL` o `NEEDS_ATTENTION` | Hecho (D-097) |
 
 ## 5. Cierre
 
@@ -69,9 +69,9 @@ Por qué el worker y no el navegador ni la API:
 
 | Sentido | Qué | Estado |
 |---|---|---|
-| Conector → API | `POST /agent/v1/pair`, una vez, con el código de 8 caracteres del admin | Contrato hecho; servidor por hacer |
-| Conector → API | `heartbeat`. Con 3 seguidos perdidos, la impresora pasa a `OFFLINE` y el checkout deja de aceptar pedidos | Contrato hecho; servidor por hacer |
-| API → Conector | `config.sync`: impresoras y su configuración | Contrato hecho; servidor por hacer |
+| Conector → API | `POST /agent/v1/pair`, una vez, con el código de 8 caracteres del admin (en local, lo muestra `docker compose logs setup`) | Hecho (D-091) |
+| Conector → API | `heartbeat`. Con 3 seguidos perdidos, la impresora pasa a `OFFLINE` y el checkout deja de aceptar pedidos | Hecho (D-092) |
+| API → Conector | `config.sync`: impresoras y su configuración, tras cada `hello` | Hecho (D-096). Reenviarlo cuando el admin cambie una impresora: bloque 6 |
 | Admin ↔ API | Tiendas, ubicaciones, impresoras, precios, emparejar conectores, generar QR, resolver `NEEDS_ATTENTION` | Por hacer (bloque 6). Login pendiente (Clerk o Better Auth) |
 
 ## 7. Trabajos en segundo plano
@@ -91,7 +91,7 @@ Propuesta, no decidida: **pg-boss**, una cola sobre el mismo Postgres.
 
 1. **Entorno Docker** para el equipo (D-072): hecho.
 2. **Subida de archivos y doc-worker**: hecho (D-080 a D-088).
-3. Gateway del conector, impresora IPP simulada y fixtures del protocolo.
+3. **Gateway del conector**: hecho (D-090 a D-098). La impresora simulada y el conector quedan para el vibe coder.
 4. Pagos (proveedor falso, después Square sandbox) y captura.
 5. Outbox, cola y emails.
 6. API del admin.
@@ -100,7 +100,6 @@ Propuesta, no decidida: **pg-boss**, una cola sobre el mismo Postgres.
 
 | Tema | Quién decide |
 |---|---|
-| ¿Pagar = imprimir, o botón "Imprimir" aparte? Recomendación: pagar = imprimir, para no dejar autorizaciones colgadas | Tech lead (negocio) |
 | ¿Recibo por email al cliente? | Tech lead (negocio) |
 | Polling o SSE para el estado del pedido en el checkout | Tech lead + vibe coder |
 | pg-boss como cola | Tech lead |

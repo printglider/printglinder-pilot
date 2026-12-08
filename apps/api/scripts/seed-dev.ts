@@ -1,8 +1,10 @@
 /**
- * Local development data: one shop in Miami with one online printer and prices.
- * Idempotent (upserts with fixed ids). Prints the QR URL to try the checkout endpoint.
+ * Local development data: one shop in Miami with one online printer, its prices and its edge connector.
+ * Idempotent (upserts with fixed ids). Prints the QR URL to try the checkout, and a pairing code for the
+ * connector while it is not paired yet (REPAIR_AGENT=1 forgets its key and issues a new code).
  * Run: pnpm --filter @selfprint/api seed:dev
  */
+import { createHash, randomInt } from 'node:crypto';
 import { createDbClient } from '@selfprint/db';
 import { createKeyring, signQrToken } from '@selfprint/qr-token';
 
@@ -16,6 +18,7 @@ const ids = {
   tenant: '01930000-0000-7000-8000-0000000000aa',
   location: '01930000-0000-7000-8000-0000000000ab',
   printer: '01930000-0000-7000-8000-0000000000ac',
+  agent: '01930000-0000-7000-8000-0000000000ad',
 };
 
 // System role (BYPASSRLS): seeding writes across tenants, which the app role cannot do.
@@ -52,9 +55,28 @@ try {
       county: 'Miami-Dade',
     },
   });
+  // Stands in for the admin panel (block 6): an agent for the location, with a one-time pairing code.
+  // The printer stays ONLINE until a connector connects for the first time; from then on, heartbeats decide (D-092).
+  const existingAgent = await db.edgeAgent.findUnique({ where: { id: ids.agent }, select: { keyHash: true } });
+  let pairingCode: string | null = null;
+  if (!existingAgent?.keyHash || process.env['REPAIR_AGENT'] === '1') {
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // same as the API (agent-secrets.ts)
+    pairingCode = Array.from({ length: 8 }, () => alphabet[randomInt(alphabet.length)]).join('');
+    const pairing = {
+      keyHash: null,
+      pairingCodeHash: createHash('sha256').update(pairingCode).digest('hex'),
+      pairingExpiresAt: new Date(Date.now() + 15 * 60_000),
+    };
+    await db.edgeAgent.upsert({
+      where: { id: ids.agent },
+      update: pairing,
+      create: { id: ids.agent, tenantId: ids.tenant, locationId: ids.location, name: 'Front desk PC (dev)', ...pairing },
+    });
+  }
+
   const printer = await db.printer.upsert({
     where: { id: ids.printer },
-    update: {},
+    update: { agentId: ids.agent },
     create: {
       id: ids.printer,
       tenantId: ids.tenant,
@@ -62,6 +84,7 @@ try {
       name: 'Front desk',
       vendor: 'KYOCERA',
       ippUri: 'ipp://192.168.1.50:631/ipp/print',
+      agentId: ids.agent,
       status: 'ONLINE',
       minimumOrderCents: 100,
     },
@@ -83,6 +106,11 @@ try {
   const token = signQrToken({ printerId: printer.id, tenantId: ids.tenant, qrVersion: printer.qrVersion }, keyring);
   const base = process.env['CHECKOUT_BASE_URL'] ?? 'http://localhost:3000';
   console.log(`Seeded. QR for "${printer.name}":\n${base}/q/${token}`);
+  console.log(
+    pairingCode
+      ? `Connector pairing code (valid 15 min): ${pairingCode}  ->  POST http://localhost:3000/agent/v1/pair`
+      : 'Connector already paired. New code: docker compose run --rm -e REPAIR_AGENT=1 setup',
+  );
 } finally {
   await db.$disconnect();
 }

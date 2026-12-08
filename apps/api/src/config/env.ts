@@ -12,6 +12,11 @@ const EnvSchema = z
   /** Connection as the application role (no BYPASSRLS): tenant isolation applies. */
   DATABASE_URL: z.string().startsWith('postgres'),
   DB_POOL_SIZE: z.coerce.number().int().positive().default(10),
+  /**
+   * Connection as the system role (BYPASSRLS), used ONLY to find an edge agent by the hash of its key or
+   * pairing code and for the offline sweep, before any tenant is known (D-090). Everything else uses DATABASE_URL.
+   */
+  SYSTEM_DATABASE_URL: z.string().startsWith('postgres'),
   /** JSON: {"currentKid": 1, "keys": {"1": "<base64, >= 32 bytes>"}} */
   QR_KEYRING: z.string().transform((raw, ctx) => {
     try {
@@ -33,6 +38,22 @@ const EnvSchema = z
     UPLOAD_URL_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(600),
     /** How long a preview image URL stays valid; the checkout gets fresh ones on every GET (D-086). */
     PREVIEW_URL_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(600),
+    /** Public WebSocket URL handed to a connector when it pairs (D-091). */
+    AGENT_WS_URL: z.string().regex(/^wss?:\/\/\S+$/).refine(URL.canParse, 'must be a URL').default('ws://localhost:3000/agent/v1'),
+    /** How often a connector must send a heartbeat; 3 missed in a row mark its printers OFFLINE (D-092). */
+    AGENT_HEARTBEAT_SECONDS: z.coerce.number().int().min(5).max(300).default(15),
+    /** A reliable message (config.sync, job.dispatch) without ack is resent after this many seconds (D-021). */
+    AGENT_ACK_TIMEOUT_SECONDS: z.coerce.number().int().min(1).max(120).default(10),
+    /** Validity of the presigned URL the connector downloads the clean PDF with (D-024). */
+    AGENT_DOCUMENT_URL_TTL_SECONDS: z.coerce.number().int().min(60).max(86_400).default(900),
+    /**
+     * Development-only endpoints, e.g. simulate an authorized payment until block 4 exists (D-094).
+     * Refused in production.
+     */
+    DEV_ENDPOINTS: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((v) => v === 'true'),
     /**
      * Comma-separated exact origins of the frontends allowed to call the API from a browser (D-076).
      * Empty = no browser origin allowed (fail-closed). Never "*".
@@ -51,6 +72,12 @@ const EnvSchema = z
     // In production the tax rate must be set on purpose, never defaulted to 0.
     if (env.NODE_ENV === 'production' && env.SALES_TAX_BPS === undefined) {
       ctx.addIssue({ code: 'custom', path: ['SALES_TAX_BPS'], message: 'required in production' });
+    }
+    if (env.NODE_ENV === 'production' && env.DEV_ENDPOINTS) {
+      ctx.addIssue({ code: 'custom', path: ['DEV_ENDPOINTS'], message: 'must be false in production' });
+    }
+    if (env.NODE_ENV === 'production' && !env.AGENT_WS_URL.startsWith('wss://')) {
+      ctx.addIssue({ code: 'custom', path: ['AGENT_WS_URL'], message: 'must be wss:// in production' });
     }
   })
   .transform((env) => ({ ...env, SALES_TAX_BPS: env.SALES_TAX_BPS ?? 0 }));

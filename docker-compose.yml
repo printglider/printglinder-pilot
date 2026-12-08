@@ -95,6 +95,12 @@ services:
       PORT: "3000"
       # Restricted role: Row Level Security applies (D-047).
       DATABASE_URL: postgresql://selfprint_app:selfprint_app@postgres:5432/selfprint
+      # System role, only to find a connector by its key before the shop is known (D-090).
+      SYSTEM_DATABASE_URL: postgresql://selfprint_system:selfprint_system@postgres:5432/selfprint
+      # Connectors on your machine open ws://localhost:3000/agent/v1 (D-096).
+      AGENT_WS_URL: ws://localhost:3000/agent/v1
+      # POST /dev/orders/:id/simulate-payment until payments exist (block 4, D-094). Never in production.
+      DEV_ENDPOINTS: "true"
     ports:
       - "3000:3000"
     depends_on:

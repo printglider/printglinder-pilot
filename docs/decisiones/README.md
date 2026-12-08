@@ -16,6 +16,7 @@ Cada decisión estructural o funcional del código queda aquí. Sirve para dos c
 | [qr-token.md](qr-token.md) | Firma y verificación del token de los QR |
 | [doc-worker.md](doc-worker.md) | Worker de documentos: cola, revisión y saneado de archivos, aislamiento |
 | [api.md](api.md) | App NestJS: estructura, roles de base de datos, checkout, tests e2e, cómo arrancar en local |
+| [gateway-conector.md](gateway-conector.md) | Módulo `agents` de la API: emparejamiento, WebSocket del conector, envío de trabajos y sus resultados |
 
 El flujo completo de un pedido (quién habla con quién) está en [../flujo.md](../flujo.md).
 

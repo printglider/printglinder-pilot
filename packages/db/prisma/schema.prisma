@@ -318,6 +318,8 @@ model Document {
   sizeBytes        Int        @map("size_bytes")
   quarantineKey    String     @map("quarantine_key")
   cleanKey         String?    @map("clean_key")
+  /// Size of the sanitized PDF; job.dispatch sends it to the connector (D-095). Null until CLEAN.
+  cleanSizeBytes   Int?       @map("clean_size_bytes")
   /// SHA-256 of the sanitized PDF; the agent checks it after download.
   sha256           String?    @db.Char(64)
   pageCount        Int?       @map("page_count")

@@ -26,7 +26,7 @@ SaaS de autoservicio de impresión. Piloto en Florida (USA); MVP a mediados de f
 ## 2. Antes de escribir código: lee esto
 
 - **`docs/flujo.md`** describe el flujo completo de un pedido: quién habla con quién, en qué sentido, y qué está hecho y qué no.
-- **`docs/decisiones/`** es la memoria técnica del proyecto. Cada decisión (D-001…D-088+) explica qué, dónde, por qué y **qué tocar si cambia el requisito**.
+- **`docs/decisiones/`** es la memoria técnica del proyecto. Cada decisión (D-001…D-098+) explica qué, dónde, por qué y **qué tocar si cambia el requisito**.
   - Antes de cambiar algo, busca su decisión: `grep -rn "D-0" docs/decisiones` o busca por nombre de archivo.
   - Empieza por `README.md`, que tiene el índice, y luego el archivo del área que vas a tocar.
 - **`packages/edge-protocol/PROTOCOL.md`** describe cómo hablan la API y el conector de la tienda.
@@ -36,7 +36,7 @@ SaaS de autoservicio de impresión. Piloto en Florida (USA); MVP a mediados de f
 
 ```
 apps/
-  api/              NestJS 12. Módulos en src/modules/<nombre>/{application,infrastructure,http}
+  api/              NestJS 12. Módulos en src/modules/<nombre>/{application,infrastructure,http}; agents = gateway del conector
   checkout/         (por crear) Next.js: lo que ve el cliente. Público, sin cuenta. Vercel.
   admin/            (por crear) Next.js: panel de la plataforma y de las tiendas. Con login. Vercel.
   edge-connector/   (por crear) Go: el programa de la tienda que imprime por IPP (D-002, D-079).
@@ -66,7 +66,7 @@ pnpm -r typecheck                              # tipos de todo el monorepo
 ```powershell
 node apps/api/scripts/init-env.ts              # una vez: crea apps/api/.env con tu clave QR
 docker compose up -d --build --wait            # Postgres, S3, migraciones + datos de ejemplo, API, doc-worker
-docker compose logs setup                      # muestra la URL del QR de la impresora de ejemplo
+docker compose logs setup                      # muestra la URL del QR y el código para emparejar el conector
 ```
 Después de un `git pull`, repite `docker compose up -d --build --wait`. Para empezar de cero: `docker compose down -v`.
 
@@ -96,9 +96,11 @@ Cada regla tiene su decisión en `docs/decisiones/` con el porqué.
 - **La comisión de la plataforma nunca se muestra al cliente** (D-066).
 - **Nunca reimprimir automáticamente.** Ante la duda, el pedido pasa a `NEEDS_ATTENTION` y decide una persona (D-010, D-022).
 - **Los estados cambian solo según las tablas de transición** de `packages/domain` (D-009). Un estado nuevo se añade ahí primero, y su test lo exige.
+- **Pagar = imprimir** (D-093): al autorizarse el pago, el pedido va a la impresora sin otro botón.
 
 ### Datos y seguridad
 - **Todo acceso a datos de una tienda pasa por `TenantDb.run(tenantId, …)`** (D-051). Nunca crees un cliente de Prisma suelto en un módulo.
+- **`SystemDb` (sin RLS) solo para buscar por un valor único antes de saber la tienda** (D-090): hoy, la clave o el código de un conector. Un uso nuevo se justifica en `docs/decisiones`.
 - **La API nunca se conecta como dueño de la base de datos ni como superusuario**, porque se saltaría RLS (D-047, D-056).
 - **Una tabla nueva con `tenant_id` debe añadirse a las políticas RLS** en una migración nueva (D-027).
 - **Las migraciones ya aplicadas no se editan:** cada cambio es una migración nueva (`pnpm --filter @selfprint/db migrate:dev --name <nombre>`).
@@ -154,6 +156,9 @@ Endpoints disponibles hoy:
 | `POST /orders/:id/document` | Formulario prefirmado para subir el archivo a S3 (Bearer) |
 | `POST /orders/:id/document/complete` | Confirma la subida; el worker empieza a revisarlo (Bearer) |
 | `PUT /orders/:id/options` | Elige opciones y obtiene el precio congelado (Bearer) |
+| `POST /dev/orders/:id/simulate-payment` | **Solo desarrollo** (`DEV_ENDPOINTS=true`): hace de pago autorizado; el pedido pasa a `QUEUED` y se envía al conector (D-094) |
+
+Para el conector (`packages/edge-protocol/PROTOCOL.md`, §7 para local): `POST /agent/v1/pair` y el WebSocket `/agent/v1`.
 
 ## 7. Git
 

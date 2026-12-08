@@ -71,13 +71,14 @@ export class DocumentQueue {
   /** File is clean: document CLEAN and order PROCESSING -> READY, with its history entry, atomically. */
   async markClean(
     job: DocumentJob,
-    result: { detectedType: UploadContentType; cleanKey: string; sha256: string; pageCount: number; previewCount: number },
+    result: { detectedType: UploadContentType; cleanKey: string; cleanSizeBytes: number; sha256: string; pageCount: number; previewCount: number },
   ): Promise<boolean> {
     assertOrderTransition('PROCESSING', 'READY');
     return this.finish(job, 'READY', { pageCount: result.pageCount }, {
       scanStatus: 'CLEAN',
       detectedMimeType: result.detectedType,
       cleanKey: result.cleanKey,
+      cleanSizeBytes: result.cleanSizeBytes,
       sha256: result.sha256,
       pageCount: result.pageCount,
       previewCount: result.previewCount,

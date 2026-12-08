@@ -3,11 +3,12 @@ import { createDbClient, withTenant, type PrismaClient, type TenantTx } from '@s
 import { ENV, type Env } from '../../config/env.js';
 
 export const DB = Symbol('DB');
+export const SYSTEM_DB = Symbol('SYSTEM_DB');
 
 /**
  * The only way application code reaches tenant data.
- * There is deliberately no method to query without a tenant: cross-tenant access will get its own
- * service on a separate BYPASSRLS connection when webhooks and workers need it.
+ * There is deliberately no method to query without a tenant: the few cross-tenant lookups go through
+ * SystemDb, on its own connection.
  */
 @Injectable()
 export class TenantDb {
@@ -18,12 +19,33 @@ export class TenantDb {
   }
 }
 
+/**
+ * Cross-tenant access through the system role (BYPASSRLS), D-090.
+ * Allowed uses, and nothing else:
+ *   - find an edge agent by the hash of its key or pairing code (the tenant is not known yet);
+ *   - the periodic sweep that marks printers of silent agents OFFLINE.
+ * Every query here must filter by a unique hash or id: there is no RLS to catch a missing filter.
+ * Once the tenant is known, code switches to TenantDb.
+ */
+@Injectable()
+export class SystemDb {
+  constructor(@Inject(SYSTEM_DB) private readonly db: PrismaClient) {}
+
+  run<T>(fn: (tx: TenantTx) => Promise<T>): Promise<T> {
+    return this.db.$transaction(fn);
+  }
+}
+
 @Injectable()
 class DbShutdown implements OnModuleDestroy {
-  constructor(@Inject(DB) private readonly db: PrismaClient) {}
+  constructor(
+    @Inject(DB) private readonly db: PrismaClient,
+    @Inject(SYSTEM_DB) private readonly systemDb: PrismaClient,
+  ) {}
 
   async onModuleDestroy(): Promise<void> {
     await this.db.$disconnect();
+    if (this.systemDb !== this.db) await this.systemDb.$disconnect();
   }
 }
 
@@ -35,9 +57,16 @@ class DbShutdown implements OnModuleDestroy {
       inject: [ENV],
       useFactory: (env: Env) => createDbClient({ connectionString: env.DATABASE_URL, poolSize: env.DB_POOL_SIZE }),
     },
+    {
+      provide: SYSTEM_DB,
+      inject: [ENV],
+      // Small pool: only agent lookups and the sweep use it.
+      useFactory: (env: Env) => createDbClient({ connectionString: env.SYSTEM_DATABASE_URL, poolSize: 2 }),
+    },
     TenantDb,
+    SystemDb,
     DbShutdown,
   ],
-  exports: [TenantDb],
+  exports: [TenantDb, SystemDb],
 })
 export class DatabaseModule {}

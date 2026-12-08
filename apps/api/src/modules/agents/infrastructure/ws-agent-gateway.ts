@@ -1,0 +1,155 @@
+import type { IncomingMessage, Server } from 'node:http';
+import type { Duplex } from 'node:stream';
+import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
+import { HttpAdapterHost } from '@nestjs/core';
+import { WebSocketServer, type WebSocket } from 'ws';
+import { ENV, type Env } from '../../../config/env.js';
+import { CLOCK, type Clock } from '../../../infrastructure/clock/clock.module.js';
+import { hashAgentSecret } from '../application/agent-secrets.js';
+import { AgentSession, CLOSE } from '../application/agent-session.js';
+import { AGENT_REPOSITORY, type AgentRepository } from '../application/agent.repository.port.js';
+import {
+  JOB_DOCUMENT_URLS,
+  PRINT_JOB_REPOSITORY,
+  type AgentNotifier,
+  type JobDocumentUrls,
+  type PrintJobRepository,
+} from '../application/print-job.repository.port.js';
+import { RecordJobEvent } from '../application/record-job-event.use-case.js';
+
+export const AGENT_WS_PATH = '/agent/v1';
+/** Heartbeats missed in a row before an agent's printers go OFFLINE (PROTOCOL.md §3). */
+export const MISSED_HEARTBEATS = 3;
+const MAX_FRAME_BYTES = 64 * 1024;
+
+/**
+ * WebSocket endpoint for Edge Connectors (D-096), on the same port as the HTTP API.
+ * - Authenticates on the HTTP upgrade with `Authorization: Bearer <agentKey>`: a bad key never gets a socket.
+ * - One session per agent; a second connection with the same key replaces the first.
+ * - Every AGENT_ACK_TIMEOUT_SECONDS: resend unacked messages and look for queued jobs (another API instance may
+ *   have queued them). Every AGENT_HEARTBEAT_SECONDS: printers of silent agents go OFFLINE.
+ */
+@Injectable()
+export class WsAgentGateway implements AgentNotifier, OnApplicationBootstrap, OnApplicationShutdown {
+  private readonly log = new Logger('AgentGateway');
+  private readonly wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_BYTES });
+  private readonly sessions = new Map<string, { session: AgentSession; socket: WebSocket }>();
+  private readonly timers: NodeJS.Timeout[] = [];
+
+  constructor(
+    private readonly adapterHost: HttpAdapterHost,
+    @Inject(AGENT_REPOSITORY) private readonly agents: AgentRepository,
+    @Inject(PRINT_JOB_REPOSITORY) private readonly jobs: PrintJobRepository,
+    @Inject(JOB_DOCUMENT_URLS) private readonly documentUrls: JobDocumentUrls,
+    private readonly recordJobEvent: RecordJobEvent,
+    @Inject(CLOCK) private readonly clock: Clock,
+    @Inject(ENV) private readonly env: Env,
+  ) {}
+
+  onApplicationBootstrap(): void {
+    const server: Server = this.adapterHost.httpAdapter.getHttpServer();
+    server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+      this.handleUpgrade(req, socket, head).catch((error: unknown) => {
+        this.log.error(`upgrade failed: ${error instanceof Error ? error.message : String(error)}`);
+        refuse(socket, 500, 'Internal Server Error');
+      });
+    });
+    // unref: timers never keep the process (or a test run) alive on their own.
+    this.timers.push(setInterval(() => void this.tick(), this.env.AGENT_ACK_TIMEOUT_SECONDS * 1000).unref());
+    this.timers.push(setInterval(() => void this.sweepOffline(), this.env.AGENT_HEARTBEAT_SECONDS * 1000).unref());
+  }
+
+  onApplicationShutdown(): void {
+    for (const t of this.timers) clearInterval(t);
+    for (const { session, socket } of this.sessions.values()) {
+      session.dispose();
+      socket.close(CLOSE.SHUTDOWN, 'server shutting down'); // the connector reconnects with backoff
+    }
+    this.sessions.clear();
+    this.wss.close();
+  }
+
+  /** AgentNotifier: DispatchPrintJob queued work for this agent. */
+  jobsAvailable(agentId: string): void {
+    void this.sessions.get(agentId)?.session.deliverPending();
+  }
+
+  /** Resend overdue reliable messages and deliver queued jobs. Public so tests can run it on demand. */
+  async tick(): Promise<void> {
+    await Promise.all(
+      [...this.sessions.values()].map(({ session }) => {
+        session.resendOverdue();
+        return session.deliverPending();
+      }),
+    );
+  }
+
+  /** Printers of agents with no heartbeat for MISSED_HEARTBEATS intervals go OFFLINE (D-092). */
+  async sweepOffline(): Promise<number> {
+    const now = this.clock.now();
+    const cutoff = new Date(now.getTime() - MISSED_HEARTBEATS * this.env.AGENT_HEARTBEAT_SECONDS * 1000);
+    try {
+      const changed = await this.agents.markSilentAgentsOffline(cutoff, now);
+      if (changed > 0) this.log.warn(`${changed} printer(s) marked OFFLINE: no heartbeat from their agent`);
+      return changed;
+    } catch (error) {
+      this.log.error(`offline sweep failed: ${error instanceof Error ? error.message : String(error)}`);
+      return 0;
+    }
+  }
+
+  /** Number of connected agents (health and tests). */
+  get connectedAgents(): number {
+    return this.sessions.size;
+  }
+
+  private async handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
+    const path = new URL(req.url ?? '/', 'http://localhost').pathname;
+    if (path !== AGENT_WS_PATH) return refuse(socket, 404, 'Not Found');
+
+    const header = req.headers.authorization;
+    const agent = header?.startsWith('Bearer ') ? await this.agents.findByKeyHash(hashAgentSecret(header.slice(7))) : null;
+    // Unknown, revoked and missing keys look the same from outside.
+    if (!agent) return refuse(socket, 401, 'Unauthorized');
+
+    this.wss.handleUpgrade(req, socket, head, (ws) => {
+      const previous = this.sessions.get(agent.agentId);
+      if (previous) {
+        previous.session.dispose();
+        previous.socket.close(CLOSE.REPLACED, 'replaced by a newer connection');
+      }
+
+      const session = new AgentSession(
+        agent,
+        { send: (text) => ws.send(text), close: (code, reason) => ws.close(code, reason) },
+        {
+          agents: this.agents,
+          jobs: this.jobs,
+          recordJobEvent: this.recordJobEvent,
+          documentUrls: this.documentUrls,
+          clock: this.clock,
+          heartbeatSeconds: this.env.AGENT_HEARTBEAT_SECONDS,
+          ackTimeoutSeconds: this.env.AGENT_ACK_TIMEOUT_SECONDS,
+        },
+      );
+      this.sessions.set(agent.agentId, { session, socket: ws });
+      this.log.log(`agent ${agent.agentId} connected`);
+
+      ws.on('message', (data, isBinary) => {
+        if (isBinary) return ws.close(1003, 'text frames only');
+        void session.receive(data.toString());
+      });
+      ws.on('close', () => {
+        session.dispose();
+        if (this.sessions.get(agent.agentId)?.session === session) this.sessions.delete(agent.agentId);
+        this.log.log(`agent ${agent.agentId} disconnected`);
+      });
+      ws.on('error', (error) => this.log.warn(`agent ${agent.agentId} socket error: ${error.message}`));
+    });
+  }
+}
+
+function refuse(socket: Duplex, status: number, text: string): void {
+  if (socket.writable) socket.write(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+  socket.destroy();
+}

@@ -7,7 +7,9 @@ import { AppModule } from '../../src/app.module.js';
 import { configureApp } from '../../src/bootstrap.js';
 import { ENV, loadEnv } from '../../src/config/env.js';
 import { CLOCK, type Clock } from '../../src/infrastructure/clock/clock.module.js';
-import type { TestDatabase } from '@selfprint/db/testing';
+import { SYSTEM_ROLE, type TestDatabase } from '@selfprint/db/testing';
+import type { PrismaClient, TenantTx } from '@selfprint/db';
+import { DB, SYSTEM_DB, SystemDb } from '../../src/infrastructure/database/database.module.js';
 import { ObjectStorage, storageConfigFromEnv } from '@selfprint/storage';
 import { OBJECT_STORAGE } from '../../src/infrastructure/storage/storage.module.js';
 
@@ -34,6 +36,24 @@ export class FakeObjectStorage extends ObjectStorage {
   }
 }
 
+/**
+ * PGlite has one session, shared by every connection, and it runs as the restricted app role. The system
+ * connection is simulated by switching to a BYPASSRLS role for the length of each transaction.
+ */
+class TestSystemDb extends SystemDb {
+  private readonly client: PrismaClient;
+  constructor(client: PrismaClient) {
+    super(client);
+    this.client = client;
+  }
+  override run<T>(fn: (tx: TenantTx) => Promise<T>): Promise<T> {
+    return this.client.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe(`SET LOCAL ROLE ${SYSTEM_ROLE}`);
+      return fn(tx);
+    });
+  }
+}
+
 export const TEST_BUCKETS = { quarantine: 'test-quarantine', clean: 'test-clean' } as const;
 
 export interface TestApp {
@@ -57,6 +77,7 @@ export async function createTestApp(
       loadEnv({
         NODE_ENV: 'test',
         DATABASE_URL: database.appUrl,
+        SYSTEM_DATABASE_URL: database.appUrl, // unused: SystemDb is replaced below
         DB_POOL_SIZE: '1', // PGlite serves one connection at a time
         QR_KEYRING: JSON.stringify({ currentKid: 1, keys: { 1: key } }),
         ...options.env,
@@ -73,6 +94,9 @@ export async function createTestApp(
     }),
   );
   builder = builder.overrideProvider(OBJECT_STORAGE).useValue(storage);
+  // One PGlite connection only: the system client is the app client, and SystemDb switches role per transaction.
+  builder = builder.overrideProvider(SYSTEM_DB).useFactory({ factory: (db: PrismaClient) => db, inject: [DB] });
+  builder = builder.overrideProvider(SystemDb).useFactory({ factory: (db: PrismaClient) => new TestSystemDb(db), inject: [DB] });
   if (options.clock) builder = builder.overrideProvider(CLOCK).useValue(options.clock);
 
   const app = configureApp((await builder.compile()).createNestApplication());

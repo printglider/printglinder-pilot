@@ -48,6 +48,7 @@ export async function handleJob(
     const done = await queue.markClean(job, {
       detectedType: clean.detectedType,
       cleanKey,
+      cleanSizeBytes: clean.pdf.byteLength,
       sha256: clean.sha256,
       pageCount: clean.pageCount,
       previewCount: clean.previews.length,

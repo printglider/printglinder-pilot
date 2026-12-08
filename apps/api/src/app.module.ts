@@ -6,10 +6,11 @@ import { QrModule } from './infrastructure/security/qr.module.js';
 import { StorageModule } from './infrastructure/storage/storage.module.js';
 import { CheckoutModule } from './modules/checkout/checkout.module.js';
 import { OrdersModule } from './modules/orders/orders.module.js';
+import { AgentsModule } from './modules/agents/agents.module.js';
 import { HealthController } from './health.controller.js';
 
 @Module({
-  imports: [ConfigModule, DatabaseModule, ClockModule, QrModule, StorageModule, CheckoutModule, OrdersModule],
+  imports: [ConfigModule, DatabaseModule, ClockModule, QrModule, StorageModule, CheckoutModule, OrdersModule, AgentsModule],
   controllers: [HealthController],
 })
 export class AppModule {}

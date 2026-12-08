@@ -87,4 +87,4 @@ La especificación para quien programe el conector en Go está en `packages/edge
 |---|---|---|
 | Validar con el architect el protocolo antes de que empiece el conector en Go | Architect | `PROTOCOL.md` |
 | Comprobar con la tienda piloto si las impresoras reportan `job-impressions-completed` y si tienen Job Accounting o Account Track activos | Quien esté en Florida | `job.completed`, `job.failed` |
-| Tamaño de la ventana de deduplicación por `id` (N mensajes o T minutos) | Tech lead + architect | Implementación en API y conector |
+| ~~Tamaño de la ventana de deduplicación por `id`~~ Decidido: últimos 1000 ids por conexión (D-098). El conector puede usar el mismo criterio | — | — |

@@ -1,0 +1,193 @@
+import { Injectable } from '@nestjs/common';
+import type { OrderStatus } from '@selfprint/domain';
+import { TenantDb } from '../../../infrastructure/database/database.module.js';
+import type { AgentIdentity } from '../application/agent.repository.port.js';
+import type {
+  DispatchableJob,
+  DispatchContext,
+  JobForEvent,
+  JobUpdate,
+  PrintJobRepository,
+} from '../application/print-job.repository.port.js';
+
+const OPEN_STATES = ['DISPATCHED', 'RECEIVED', 'DOWNLOADING', 'SUBMITTED', 'PRINTING'] as const;
+
+@Injectable()
+export class PrismaPrintJobRepository implements PrintJobRepository {
+  constructor(private readonly tenantDb: TenantDb) {}
+
+  loadDispatchContext(tenantId: string, orderId: string): Promise<DispatchContext | null> {
+    return this.tenantDb.run(tenantId, async (tx) => {
+      const o = await tx.order.findUnique({
+        where: { id: orderId },
+        select: {
+          status: true,
+          version: true,
+          quoteExpiresAt: true,
+          impressions: true,
+          printer: { select: { id: true, agentId: true, enabled: true } },
+          _count: { select: { jobs: true } },
+        },
+      });
+      if (!o) return null;
+      return {
+        tenantId,
+        status: o.status,
+        version: o.version,
+        quoteExpiresAt: o.quoteExpiresAt,
+        impressions: o.impressions,
+        printer: o.printer,
+        previousAttempts: o._count.jobs,
+      };
+    });
+  }
+
+  queue(input: {
+    tenantId: string;
+    orderId: string;
+    expectedVersion: number;
+    jobId: string;
+    attempt: number;
+    printerId: string;
+    agentId: string;
+    expectedImpressions: number;
+    actor: string;
+  }): Promise<boolean> {
+    return this.tenantDb.run(input.tenantId, async (tx) => {
+      const { count } = await tx.order.updateMany({
+        where: { id: input.orderId, version: input.expectedVersion, status: 'QUOTED' },
+        data: { status: 'QUEUED', version: { increment: 1 } },
+      });
+      if (count === 0) return false;
+      await tx.printJob.create({
+        data: {
+          id: input.jobId,
+          tenantId: input.tenantId,
+          orderId: input.orderId,
+          printerId: input.printerId,
+          agentId: input.agentId,
+          attempt: input.attempt,
+          expectedImpressions: input.expectedImpressions,
+        },
+      });
+      await tx.orderEvent.create({
+        data: {
+          tenantId: input.tenantId,
+          orderId: input.orderId,
+          fromStatus: 'QUOTED',
+          toStatus: 'QUEUED',
+          actor: input.actor,
+          data: { jobId: input.jobId, attempt: input.attempt },
+        },
+      });
+      return true;
+    });
+  }
+
+  findOpenJobs(agent: AgentIdentity): Promise<DispatchableJob[]> {
+    return this.tenantDb.run(agent.tenantId, async (tx) => {
+      const jobs = await tx.printJob.findMany({
+        where: { agentId: agent.agentId, state: { in: [...OPEN_STATES] } },
+        orderBy: { dispatchedAt: 'asc' },
+        select: {
+          id: true,
+          orderId: true,
+          printerId: true,
+          state: true,
+          expectedImpressions: true,
+          order: {
+            select: {
+              shortCode: true,
+              paperSize: true,
+              colorMode: true,
+              duplex: true,
+              copies: true,
+              document: { select: { cleanKey: true, sha256: true, cleanSizeBytes: true, pageCount: true } },
+            },
+          },
+        },
+      });
+      const result: DispatchableJob[] = [];
+      for (const j of jobs) {
+        const { order } = j;
+        const doc = order.document;
+        // A queued order always has options and a clean document (QUOTED needs both). Guard anyway:
+        // a broken row is skipped and logged by nobody here, rather than crashing the whole session.
+        if (!order.paperSize || !order.colorMode || order.duplex === null || order.copies === null) continue;
+        if (!doc?.cleanKey || !doc.sha256 || !doc.cleanSizeBytes || !doc.pageCount) continue;
+        result.push({
+          jobId: j.id,
+          orderId: j.orderId,
+          printerId: j.printerId,
+          shortCode: order.shortCode,
+          state: j.state,
+          expectedImpressions: j.expectedImpressions,
+          options: { paperSize: order.paperSize, colorMode: order.colorMode, duplex: order.duplex, copies: order.copies },
+          document: { cleanKey: doc.cleanKey, sha256: doc.sha256, sizeBytes: doc.cleanSizeBytes, pageCount: doc.pageCount },
+        });
+      }
+      return result;
+    });
+  }
+
+  findForEvent(agent: AgentIdentity, jobId: string): Promise<JobForEvent | null> {
+    return this.tenantDb.run(agent.tenantId, async (tx) => {
+      const j = await tx.printJob.findFirst({
+        where: { id: jobId, agentId: agent.agentId },
+        select: { id: true, orderId: true, state: true, expectedImpressions: true, order: { select: { status: true, version: true } } },
+      });
+      return j && { jobId: j.id, orderId: j.orderId, state: j.state, expectedImpressions: j.expectedImpressions, order: j.order };
+    });
+  }
+
+  saveEvent(input: {
+    agent: AgentIdentity;
+    jobId: string;
+    job: JobUpdate | null;
+    order: { orderId: string; expectedVersion: number; from: OrderStatus; to: OrderStatus; reason: string; data: Record<string, string | number | null> } | null;
+    now: Date;
+  }): Promise<boolean> {
+    const { agent, job, order, now } = input;
+    return this.tenantDb.run(agent.tenantId, async (tx) => {
+      if (order) {
+        const { count } = await tx.order.updateMany({
+          where: { id: order.orderId, version: order.expectedVersion, status: order.from },
+          data: { status: order.to, version: { increment: 1 } },
+        });
+        if (count === 0) return false;
+        await tx.orderEvent.create({
+          data: {
+            tenantId: agent.tenantId,
+            orderId: order.orderId,
+            fromStatus: order.from,
+            toStatus: order.to,
+            actor: `agent:${agent.agentId}`,
+            reason: order.reason,
+            data: order.data,
+          },
+        });
+      }
+      if (job) {
+        const { count } = await tx.printJob.updateMany({
+          where: { id: input.jobId, agentId: agent.agentId, state: job.fromState },
+          data: {
+            state: job.state,
+            ...(job.ippJobId !== undefined ? { ippJobId: job.ippJobId } : {}),
+            ...(job.impressionsCompleted !== undefined ? { impressionsCompleted: job.impressionsCompleted } : {}),
+            ...(job.errorCode !== undefined ? { errorCode: job.errorCode } : {}),
+            ...(job.acked ? { ackedAt: now } : {}),
+            ...(job.finished ? { finishedAt: now } : {}),
+          },
+        });
+        // The job moved meanwhile: undo the order change too (the transaction rolls back) and read again.
+        if (count === 0) throw new JobChangedError();
+      }
+      return true;
+    }).catch((error: unknown) => {
+      if (error instanceof JobChangedError) return false;
+      throw error;
+    });
+  }
+}
+
+class JobChangedError extends Error {}

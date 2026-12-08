@@ -96,10 +96,10 @@ describe('DocumentQueue', () => {
   it('markClean: document CLEAN, order READY, history entry, all together', async () => {
     await seed(1, 'PROCESSING', 1);
     const job = (await queue.claim())!;
-    const ok = await queue.markClean(job, { detectedType: 'application/pdf', cleanKey: 'c/1', sha256: 'b'.repeat(64), pageCount: 7, previewCount: 3 });
+    const ok = await queue.markClean(job, { detectedType: 'application/pdf', cleanKey: 'c/1', cleanSizeBytes: 1234, sha256: 'b'.repeat(64), pageCount: 7, previewCount: 3 });
     expect(ok).toBe(true);
     const doc = await db.document.findFirstOrThrow({ where: { orderId: order(1) } });
-    expect(doc).toMatchObject({ scanStatus: 'CLEAN', pageCount: 7, previewCount: 3, cleanKey: 'c/1', claimedAt: null });
+    expect(doc).toMatchObject({ scanStatus: 'CLEAN', pageCount: 7, previewCount: 3, cleanKey: 'c/1', cleanSizeBytes: 1234, claimedAt: null });
     expect(doc.processedAt).not.toBeNull();
     expect(await db.order.findUniqueOrThrow({ where: { id: order(1) } })).toMatchObject({ status: 'READY', version: 1 }); // seeded at 0
     expect(await db.orderEvent.findMany({ where: { orderId: order(1) } })).toEqual([
@@ -123,7 +123,7 @@ describe('DocumentQueue', () => {
     await seed(1, 'PROCESSING', 1);
     const job = (await queue.claim())!;
     await database.db.exec(`UPDATE orders SET status = 'CANCELLED'`);
-    expect(await queue.markClean(job, { detectedType: 'application/pdf', cleanKey: 'c', sha256: 'b'.repeat(64), pageCount: 1, previewCount: 0 })).toBe(
+    expect(await queue.markClean(job, { detectedType: 'application/pdf', cleanKey: 'c', cleanSizeBytes: 1, sha256: 'b'.repeat(64), pageCount: 1, previewCount: 0 })).toBe(
       false,
     );
     expect(await db.document.findFirstOrThrow({ where: { orderId: order(1) } })).toMatchObject({ scanStatus: 'PENDING' });

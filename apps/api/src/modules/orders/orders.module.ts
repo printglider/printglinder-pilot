@@ -33,5 +33,7 @@ import { PrismaOrderRepository } from './infrastructure/prisma-order.repository.
     { provide: DOCUMENT_REPOSITORY, useClass: PrismaDocumentRepository },
     { provide: DOCUMENT_STORAGE, useClass: S3DocumentStorage },
   ],
+  // The customer's order token also protects endpoints of other modules (e.g. the development payment, D-094).
+  exports: [OrderAccessGuard, AuthorizeOrderAccess],
 })
 export class OrdersModule {}
