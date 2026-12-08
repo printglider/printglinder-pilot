@@ -26,7 +26,8 @@ export interface DispatchContext {
   readonly version: number;
   readonly quoteExpiresAt: Date | null;
   readonly impressions: number | null;
-  readonly printer: { readonly id: string; readonly agentId: string | null; readonly enabled: boolean };
+  /** ippUri null: not linked to a device yet, so it cannot print (D-131). */
+  readonly printer: { readonly id: string; readonly agentId: string | null; readonly ippUri: string | null; readonly enabled: boolean };
   /** Number of print_jobs already created for the order; the new one is attempt + 1. */
   readonly previousAttempts: number;
 }
@@ -105,6 +106,8 @@ export interface AgentNotifier {
   configChanged(agentId: string): void;
   /** Its key no longer works (revoked, or replaced by a new pairing code): close the socket with 4401. */
   credentialsRevoked(agentId: string): void;
+  /** The admin asked it for a printer discovery: send printers.discover (D-133). */
+  discoveryRequested(agentId: string): void;
 }
 
 export const AGENT_NOTIFIER = Symbol('AGENT_NOTIFIER');

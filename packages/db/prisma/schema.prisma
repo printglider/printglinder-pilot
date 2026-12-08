@@ -207,6 +207,17 @@ model EdgeAgent {
   lastSeenAt           DateTime? @map("last_seen_at") @db.Timestamptz(3)
   revokedAt            DateTime? @map("revoked_at") @db.Timestamptz(3)
   createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  // The last printer discovery the admin asked this agent for (D-131). Only the last one: a new search replaces it.
+  discoveryId          String?   @map("discovery_id") @db.Uuid
+  /// Addresses the shop typed by hand for that search (printers.discover.probe).
+  discoveryProbe       String[]  @default([]) @map("discovery_probe")
+  discoveryRequestedAt DateTime? @map("discovery_requested_at") @db.Timestamptz(3)
+  /// When printers.discover first left for the agent. Null: not delivered yet.
+  discoverySentAt      DateTime? @map("discovery_sent_at") @db.Timestamptz(3)
+  /// When printers.discovered arrived. Null: no answer yet (PENDING, or EXPIRED after 60 s).
+  discoveredAt         DateTime? @map("discovered_at") @db.Timestamptz(3)
+  /// { printers, unreachable } as the agent reported them, validated against the protocol.
+  discoveryResult      Json?     @map("discovery_result")
   printers             Printer[]
   jobs                 PrintJob[]
 
@@ -225,7 +236,10 @@ model Printer {
   name            String
   vendor          PrinterVendor
   model           String?
-  ippUri          String        @map("ipp_uri")
+  /// Address of the device in the shop's LAN. Null: not linked yet, so it takes no orders and the agent never sees it (D-131).
+  ippUri          String?       @map("ipp_uri")
+  /// IPP printer-uuid of the linked device (D-130). The agent refuses jobs if the address answers with another one.
+  deviceUuid      String?       @map("device_uuid") @db.Uuid
   enabled         Boolean       @default(true)
   status          PrinterStatus @default(OFFLINE)
   statusReasons   String[]      @default([]) @map("status_reasons")
@@ -241,6 +255,8 @@ model Printer {
   orders          Order[]
   jobs            PrintJob[]
 
+  // A device is linked to one printer of the shop at most (D-131). NULLs do not collide: unlinked printers are many.
+  @@unique([tenantId, deviceUuid])
   @@index([tenantId])
   @@index([agentId])
   @@map("printers")

@@ -1,5 +1,6 @@
 import type { ColorMode, PaperSize } from '@selfprint/domain';
-import type { PlacementProblem } from './setup-rules.js';
+import type { DiscoveryResult } from '../../agents/application/printer-discovery.js';
+import type { LinkCandidate, PlacementProblem } from './setup-rules.js';
 
 /**
  * Persistence of the shop setup (block 6b): the shop, its locations, printers, prices, QR versions and connectors.
@@ -49,7 +50,9 @@ export interface ShopPrinter {
   readonly name: string;
   readonly vendor: PrinterVendor;
   readonly model: string | null;
-  readonly ippUri: string;
+  /** Null: not linked to a device yet (D-131). */
+  readonly ippUri: string | null;
+  readonly deviceUuid: string | null;
   readonly enabled: boolean;
   /** Reported by the connector's heartbeat (D-092), never set by the admin. */
   readonly status: 'ONLINE' | 'OFFLINE' | 'ERROR';
@@ -72,7 +75,9 @@ export interface PrinterFields {
   readonly name: string;
   readonly vendor: PrinterVendor;
   readonly model: string | null;
-  readonly ippUri: string;
+  readonly ippUri: string | null;
+  /** Only with an ippUri (the contract checks it). See nextDeviceUuid for how a PATCH changes it (D-134). */
+  readonly deviceUuid: string | null;
   readonly enabled: boolean;
   readonly maxPages: number;
   readonly maxCopies: number;
@@ -80,7 +85,26 @@ export interface PrinterFields {
 
 export type PrinterWriteResult =
   | { readonly ok: true; readonly printerId: string; /** Connectors whose config_version went up (D-117). */ readonly resync: readonly string[] }
-  | { readonly ok: false; readonly reason: 'PRINTER_NOT_FOUND' | 'LOCATION_NOT_FOUND' | 'PRINTER_HAS_OPEN_JOBS' | PlacementProblem };
+  | {
+      readonly ok: false;
+      readonly reason: 'PRINTER_NOT_FOUND' | 'LOCATION_NOT_FOUND' | 'PRINTER_HAS_OPEN_JOBS' | 'DEVICE_ALREADY_LINKED' | PlacementProblem;
+    };
+
+/** The last printer discovery of a connector, as stored in edge_agents (D-131). */
+export interface StoredDiscovery {
+  readonly discoveryId: string;
+  readonly probe: readonly string[];
+  readonly requestedAt: Date;
+  /** When printers.discover first left for the connector. */
+  readonly sentAt: Date | null;
+  readonly discoveredAt: Date | null;
+  /** Null until the connector answers. */
+  readonly result: DiscoveryResult | null;
+}
+
+export type RequestDiscoveryResult =
+  | { readonly ok: true; readonly discovery: StoredDiscovery; /** False: a search was already PENDING and is returned as it is. */ readonly created: boolean }
+  | { readonly ok: false; readonly reason: 'AGENT_NOT_FOUND' | 'AGENT_REVOKED' | 'AGENT_OFFLINE' };
 
 export interface PriceListInput {
   readonly minimumOrderCents: number;
@@ -126,10 +150,12 @@ export interface ShopSetupRepository {
   /**
    * Creates or changes a printer and, in the same transaction, bumps config_version of every connector whose
    * config.sync changes (agentsToResync, D-117). Placement rules: placementProblem. Moving a printer to another
-   * connector while it has unfinished jobs is refused (PRINTER_HAS_OPEN_JOBS).
+   * connector while it has unfinished jobs is refused (PRINTER_HAS_OPEN_JOBS). A device uuid already linked to another
+   * printer of the shop is refused (DEVICE_ALREADY_LINKED). A new link makes it OFFLINE until its connector reports
+   * the device (statusAfterLinkChange, D-134).
    */
   createPrinter(tenantId: string, fields: PrinterFields): Promise<PrinterWriteResult>;
-  updatePrinter(tenantId: string, printerId: string, patch: Partial<PrinterFields>): Promise<PrinterWriteResult>;
+  updatePrinter(tenantId: string, printerId: string, patch: Partial<PrinterFields>, now: Date): Promise<PrinterWriteResult>;
   /** Replaces the whole price list and the minimum order (D-120). False when the printer is not this shop's. */
   setPrices(tenantId: string, printerId: string, input: PriceListInput): Promise<boolean>;
 
@@ -154,6 +180,23 @@ export interface ShopSetupRepository {
    * no pending pairing code, and its printers detached and OFFLINE. Returns its unfinished jobs (D-118).
    */
   revokeAgent(tenantId: string, agentId: string, now: Date): Promise<RevokeAgentResult>;
+
+  /**
+   * Starts a printer discovery on a connector (D-132), with its row locked so two clicks cannot start two: a revoked
+   * connector, or one not seen since \`onlineSince\`, cannot search. If its last search is still PENDING, that one is
+   * returned unchanged (its probes included). Otherwise the new one replaces it: only the last search is kept.
+   */
+  requestDiscovery(
+    tenantId: string,
+    agentId: string,
+    input: { discoveryId: string; probe: readonly string[]; now: Date; onlineSince: Date },
+  ): Promise<RequestDiscoveryResult>;
+
+  /**
+   * The connector's last discovery (null if it never searched) and the shop's printers with an address, to tell
+   * which discovered devices are already linked (linkedPrinterFor). Null when the connector is not this shop's.
+   */
+  findDiscovery(tenantId: string, agentId: string): Promise<{ discovery: StoredDiscovery | null; printers: LinkCandidate[] } | null>;
 }
 
 export const SHOP_SETUP_REPOSITORY = Symbol('SHOP_SETUP_REPOSITORY');

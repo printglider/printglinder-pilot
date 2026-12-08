@@ -6,6 +6,7 @@ import type { AgentIdentity, AgentRepository } from './agent.repository.port.js'
 import { DedupeWindow } from './dedupe-window.js';
 import type { AgentJobReport } from './job-state.js';
 import type { DispatchableJob, JobDocumentUrls, PrintJobRepository } from './print-job.repository.port.js';
+import { discoveryExpiresAt, discoveryStatus, DISCOVERY_TIMEOUT_SECONDS, normalizeDiscoveryResult } from './printer-discovery.js';
 import type { RecordJobEvent } from './record-job-event.use-case.js';
 
 /** WebSocket close codes the gateway uses (4000-4999 is the range for applications). */
@@ -45,8 +46,11 @@ export class AgentSession {
   private helloReceived = false;
   private closed = false;
   private readonly seen = new DedupeWindow(1000);
-  /** Reliable messages sent and not acked yet, by message id. */
-  private readonly pending = new Map<string, { text: string; sentAt: number; jobId?: string }>();
+  /**
+   * Reliable messages sent and not acked yet, by message id. `expiresAt`: stop resending after this time (ms), for a
+   * printers.discover whose search the cloud already gave up on (D-133).
+   */
+  private readonly pending = new Map<string, { text: string; sentAt: number; jobId?: string; expiresAt?: number }>();
   /** jobId -> id of the job.dispatch message sent in this session and not acked yet. */
   private readonly dispatching = new Map<string, string>();
   /** Jobs the agent confirmed receiving in this session (ack or job.accepted): never dispatched again here. */
@@ -54,6 +58,13 @@ export class AgentSession {
   /** configVersion of the last config.sync sent in this session, and its message id while it is not acked. */
   private configVersionSent = 0;
   private configMessageId: string | null = null;
+  /**
+   * The last discovery this session looked at (sent, or found answered or expired), and the id of its
+   * printers.discover while unacked. A search only moves forward (PENDING -> DONE | EXPIRED), so once looked at,
+   * the tick never reads it again (D-133).
+   */
+  private discoveryHandled: string | null = null;
+  private discoveryMessageId: string | null = null;
   private queue: Promise<void> = Promise.resolve();
 
   readonly agent: AgentIdentity;
@@ -98,10 +109,26 @@ export class AgentSession {
     });
   }
 
+  /**
+   * The admin asked this agent for a printer discovery (D-133). Sends printers.discover if the agent's last search
+   * is PENDING and this session has not handled it yet. `knownId` (read by the gateway's tick) skips the query when
+   * the search is one this session already handled, or there is none.
+   */
+  deliverDiscovery(knownId?: string | null): Promise<void> {
+    return this.enqueue(async () => {
+      if (!this.helloReceived || knownId === null || (knownId !== undefined && knownId === this.discoveryHandled)) return;
+      await this.sendPendingDiscovery();
+    });
+  }
+
   /** Resends reliable messages whose ack is overdue (D-021), with the same id. */
   resendOverdue(): void {
     const now = this.deps.clock.now().getTime();
-    for (const entry of this.pending.values()) {
+    for (const [id, entry] of this.pending) {
+      if (entry.expiresAt !== undefined && now >= entry.expiresAt) {
+        this.pending.delete(id); // the cloud no longer waits for it: resending would only make the agent search for nothing
+        continue;
+      }
       if (now - entry.sentAt >= this.deps.ackTimeoutSeconds * 1000) {
         entry.sentAt = now;
         this.transport.send(entry.text);
@@ -182,6 +209,9 @@ export class AgentSession {
         await this.deps.recordJobEvent.execute(this.agent, jobId, { type: msg.type, ...report } as AgentJobReport);
         break;
       }
+      case 'printers.discovered':
+        await this.onDiscovered(msg.payload);
+        break;
     }
 
     // Only after the message was handled: if handling threw, no ack and no "seen", so the resend is processed.
@@ -199,6 +229,44 @@ export class AgentSession {
     });
     this.sendConfig(await this.deps.agents.loadConfig(this.agent));
     await this.reconcile(new Set(inFlight.map((j) => j.jobId)));
+    // A search asked while the agent was away (or connected to another instance) still waits for it.
+    await this.sendPendingDiscovery();
+  }
+
+  /** Not enqueued: runs inside onHello or deliverDiscovery, which already hold the queue. */
+  private async sendPendingDiscovery(): Promise<void> {
+    const request = await this.deps.agents.loadDiscoveryRequest(this.agent);
+    if (!request || request.discoveryId === this.discoveryHandled) return;
+    this.discoveryHandled = request.discoveryId;
+    const now = this.deps.clock.now();
+    if (discoveryStatus(request, now) !== 'PENDING') return;
+    if (this.discoveryMessageId) this.pending.delete(this.discoveryMessageId);
+    this.discoveryMessageId = this.send(
+      'printers.discover',
+      { discoveryId: request.discoveryId, probe: [...request.probe] },
+      { expiresAt: discoveryExpiresAt(request.requestedAt).getTime() },
+    );
+    await this.deps.agents.markDiscoverySent(this.agent, request.discoveryId, now);
+  }
+
+  /**
+   * printers.discovered (D-133): stored if it answers the agent's current search, it is the first answer and the
+   * search has not expired. Otherwise it is ignored, and acked all the same so the agent stops resending it.
+   */
+  private async onDiscovered(payload: Extract<AgentToCloud, { type: 'printers.discovered' }>['payload']): Promise<void> {
+    const now = this.deps.clock.now();
+    const saved = await this.deps.agents.saveDiscoveryResult(this.agent, {
+      discoveryId: payload.discoveryId,
+      result: normalizeDiscoveryResult({ printers: payload.printers, unreachable: payload.unreachable }),
+      now,
+      requestedAfter: new Date(now.getTime() - DISCOVERY_TIMEOUT_SECONDS * 1000),
+    });
+    if (!saved) this.log.warn(`ignored printers.discovered for ${payload.discoveryId}: not the current search, already answered or expired`);
+    // The answer proves the request arrived, even if its ack was lost.
+    if (this.discoveryMessageId && this.discoveryHandled === payload.discoveryId) {
+      this.pending.delete(this.discoveryMessageId);
+      this.discoveryMessageId = null;
+    }
   }
 
   /**
@@ -241,6 +309,7 @@ export class AgentSession {
     if (!entry) return;
     this.pending.delete(ackOf);
     if (ackOf === this.configMessageId) this.configMessageId = null;
+    if (ackOf === this.discoveryMessageId) this.discoveryMessageId = null;
     if (entry.jobId) this.markDelivered(entry.jobId);
   }
 
@@ -274,7 +343,7 @@ export class AgentSession {
         options: job.options,
         expectedImpressions: job.expectedImpressions,
       },
-      job.jobId,
+      { jobId: job.jobId },
     );
     this.dispatching.set(job.jobId, id);
   }
@@ -284,11 +353,11 @@ export class AgentSession {
   }
 
   /** Builds, validates and sends a message; reliable ones are kept until acked. Returns the message id. */
-  private send(type: CloudMessageType, payload: unknown, jobId?: string): string {
+  private send(type: CloudMessageType, payload: unknown, tracking: { jobId?: string; expiresAt?: number } = {}): string {
     const message = { v: PROTOCOL_VERSION, id: randomUUID(), type, sentAt: this.deps.clock.now().toISOString(), payload };
     // Our own messages are checked against the contract too: a bug here must not reach the connector.
     const text = JSON.stringify(CloudToAgent.parse(message));
-    if (RELIABLE_TYPES.has(type)) this.pending.set(message.id, { text, sentAt: this.deps.clock.now().getTime(), ...(jobId ? { jobId } : {}) });
+    if (RELIABLE_TYPES.has(type)) this.pending.set(message.id, { text, sentAt: this.deps.clock.now().getTime(), ...tracking });
     if (!this.closed) this.transport.send(text);
     return message.id;
   }

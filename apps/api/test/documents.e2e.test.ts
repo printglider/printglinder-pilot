@@ -8,6 +8,7 @@ const PLAN = '01950000-0000-7000-8000-000000000001';
 const SHOP = '01950000-0000-7000-8000-00000000000a';
 const LOCATION = '01950000-0000-7000-8000-00000000a001';
 const PRINTER = '01950000-0000-7000-8000-0000000000a1';
+const AGENT = '01950000-0000-7000-8000-0000000e0001';
 const NOW = new Date('2027-01-15T15:00:00.000Z');
 const MAX = 1000; // small limit so tests can exceed it cheaply
 
@@ -23,8 +24,9 @@ describe('document upload: request form -> upload to S3 -> complete -> (doc-work
         VALUES ('${SHOP}', 'Sunshine Prints', 'ACTIVE', '${PLAN}', 'a@example.com', now());
       INSERT INTO locations (id, tenant_id, name, address, city, state, zip, county)
         VALUES ('${LOCATION}', '${SHOP}', 'Brickell', '1 St', 'Miami', 'FL', '33131', 'Miami-Dade');
-      INSERT INTO printers (id, tenant_id, location_id, name, vendor, ipp_uri, status, minimum_order_cents, updated_at)
-        VALUES ('${PRINTER}', '${SHOP}', '${LOCATION}', 'Front desk', 'KYOCERA', 'ipp://10.0.0.5/ipp/print', 'ONLINE', 100, now());
+      INSERT INTO edge_agents (id, tenant_id, location_id, name) VALUES ('${AGENT}', '${SHOP}', '${LOCATION}', 'Front PC');
+      INSERT INTO printers (id, tenant_id, location_id, agent_id, name, vendor, ipp_uri, status, minimum_order_cents, updated_at)
+        VALUES ('${PRINTER}', '${SHOP}', '${LOCATION}', '${AGENT}', 'Front desk', 'KYOCERA', 'ipp://10.0.0.5/ipp/print', 'ONLINE', 100, now());
     `);
     t = await createTestApp(database, { env: { MAX_UPLOAD_BYTES: String(MAX) }, clock: { now: () => NOW } });
   });

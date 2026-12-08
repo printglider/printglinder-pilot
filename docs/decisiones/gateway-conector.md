@@ -1,6 +1,6 @@
 # Gateway del conector (módulo `agents` de la API)
 
-El lado de la nube del protocolo con el Edge Connector: emparejamiento, WebSocket, envío de trabajos y registro de lo que pasa en la impresora (pasos 15, 16 y 19 de `docs/flujo.md`).
+El lado de la nube del protocolo con el Edge Connector: emparejamiento, WebSocket, envío de trabajos y registro de lo que pasa en la impresora (pasos 15, 16 y 19 de `docs/flujo.md`). Desde el bloque 8, también la entrega de las búsquedas de impresoras (D-133).
 El contrato está en `packages/edge-protocol/PROTOCOL.md` y sus decisiones en `edge-protocol.md`. Aquí se explica cómo lo implementa la API.
 
 ## Mapa del código
@@ -9,10 +9,12 @@ El contrato está en `packages/edge-protocol/PROTOCOL.md` y sus decisiones en `e
 apps/api/src/modules/agents/
 ├── agents.module.ts
 ├── application/
+│   ├── agent-liveness.ts               cuándo un conector cuenta como conectado: visto en los últimos 3 heartbeats (D-092, D-132)
 │   ├── agent-secrets.ts                clave del conector, código de emparejamiento y su hash
 │   ├── agent-session.ts                el protocolo de UNA conexión: hello, ack, reenvío, deduplicación, reconciliación
 │   ├── dedupe-window.ts                los últimos 1000 ids de mensaje de una conexión
 │   ├── job-state.ts                    estado del trabajo en print_jobs según lo que informa el conector
+│   ├── printer-discovery.ts            estado de una búsqueda de impresoras (PENDING, DONE, EXPIRED a los 60 s) (D-133)
 │   ├── pair-agent.use-case.ts          POST /agent/v1/pair
 │   ├── dispatch-print-job.use-case.ts  paso 15: pedido pagado -> QUEUED + print_jobs
 │   ├── record-job-event.use-case.ts    paso 19: job.* -> print_jobs y estado del pedido
@@ -27,7 +29,7 @@ apps/api/src/modules/agents/
     └── dev-payment.controller.ts       SOLO desarrollo: simula el pago (D-094)
 ```
 
-Tests: `test/agents.e2e.test.ts` (con WebSocket real) y los unitarios junto a cada archivo de `application/`.
+Tests: `test/agents.e2e.test.ts` y `test/printer-discovery.e2e.test.ts` (con WebSocket real) y los unitarios junto a cada archivo de `application/`.
 
 ### D-090 · `SystemDb`: conexión sin RLS, solo para buscar el conector por su hash
 - **Qué:**
@@ -72,6 +74,7 @@ Tests: `test/agents.e2e.test.ts` (con WebSocket real) y los unitarios junto a ca
 - **Por qué la excepción del conector nunca visto:** así quien desarrolla el checkout puede crear pedidos sin tener un conector en marcha. En producción no cambia nada, porque una impresora nueva nace `OFFLINE` y solo un heartbeat la pone `ONLINE`.
 - **Objetivo:** el checkout deja de aceptar pedidos en una impresora cuyo conector se ha caído (`PRINTER_NOT_ACCEPTING_ORDERS`).
 - **Si cambia el requisito:** con varias instancias de la API, todas ejecutan el barrido. Es idempotente (solo cambia lo que no está ya `OFFLINE`), así que no pasa nada. Si molesta, pasa a un único worker en el bloque 5.
+- **Ampliada por D-131 y D-132:** el heartbeat ya no cambia el estado de una impresora sin dirección (no está en su `config.sync`). La regla de los 3 intervalos está ahora en `agent-liveness.ts`, porque también decide si un conector puede buscar impresoras (`AGENT_OFFLINE`).
 - **Concepto:** *failure detector* por latido. Se decide "caído" tras varios latidos perdidos, no tras uno, para no reaccionar a cortes de segundos.
 
 ### D-093 · Pagar = imprimir: `DispatchPrintJob` (paso 15)
@@ -149,6 +152,29 @@ Tests: `test/agents.e2e.test.ts` (con WebSocket real) y los unitarios junto a ca
 - **Por qué basta en memoria:** un duplicado más antiguo, o que llegue por otra conexión, tampoco hace daño: las máquinas de estados del trabajo y del pedido ignoran los eventos repetidos. La ventana solo ahorra trabajo.
 - **Alternativa descartada:** una tabla de ids durante 24 h. Sería una escritura más por mensaje y un barrido para limpiarla, para proteger algo que ya está protegido.
 - **Decidido por:** tech lead (2026-12-08). Cierra el pendiente de `edge-protocol.md`.
+
+### D-133 · Entrega de una búsqueda: la fila del conector como cola, solo la última
+- **Qué:**
+  - `edge_agents` guarda **la última búsqueda** del conector, sin historial: `discovery_id`, `discovery_probe`, `discovery_requested_at`, `discovery_sent_at`, `discovered_at` y `discovery_result` (jsonb con `printers` y `unreachable`). Una búsqueda nueva sustituye a la anterior;
+  - `printers.discover` se envía en tres momentos, como los trabajos (D-096):
+    1. al instante, si el socket está en esta instancia (`AgentNotifier.discoveryRequested`, después del commit);
+    2. en el `hello`, después de la reconciliación;
+    3. en el `tick`: `loadSessionState` ya trae `discovery_id` en la misma consulta; si es distinto del último que miró la sesión, la sesión carga la búsqueda;
+  - solo se envía mientras está `PENDING` (60 s, `DISCOVERY_TIMEOUT_SECONDS`). El mensaje pendiente de `ack` lleva su caducidad: el reenvío lo abandona cuando la búsqueda ya caducó, y una búsqueda nueva sustituye al `printers.discover` anterior sin `ack`;
+  - `discovery_sent_at` se marca una sola vez al enviarlo (`deliveredAt` en el admin);
+  - el resultado se guarda con un **update condicional**: mismo `discoveryId`, sin respuesta todavía y pedida hace menos de 60 s. La primera respuesta gana. Una tardía, una de una búsqueda anterior o una repetida se confirma con `ack` y se ignora, con un aviso en el log;
+  - antes de guardarlo, los uuid se pasan a minúsculas (`normalizeDiscoveryResult`, D-130);
+  - una respuesta también sirve de `ack` del `printers.discover`: si el `ack` se perdió, no se reenvía.
+- **Dónde:** `agent-session.ts` (`deliverDiscovery`, `sendPendingDiscovery`, `onDiscovered`), `ws-agent-gateway.ts` (`discoveryRequested`, `tick`), `prisma-agent.repository.ts` (`loadDiscoveryRequest`, `markDiscoverySent`, `saveDiscoveryResult`), `printer-discovery.ts`, migración `20261211000000_printer_discovery`.
+- **Por qué en la fila del conector y no en una tabla:** el admin solo enseña la última búsqueda. Una tabla pediría RLS (D-027), un índice y un barrido de limpieza, sin que nadie mire el historial.
+- **Por qué 60 s:** el conector tiene 30 s para responder (`PROTOCOL.md` §8). El doble cubre un reenvío y la latencia. Pasado ese tiempo, quien está delante del admin ya prefiere buscar otra vez.
+- **Coste:** ninguna consulta nueva en el `tick`. La sesión recuerda el último `discoveryId` que miró, así que solo lee la búsqueda cuando cambia.
+- **Alternativa descartada:** guardar la búsqueda en la memoria de la instancia que recibe el `POST`. Con varias instancias, el socket del conector y el `GET` del admin pueden estar en otra.
+- **Si cambia el requisito:**
+  - para tener historial de búsquedas, crear una tabla `printer_discoveries` con `tenant_id` y RLS y mover ahí estas columnas;
+  - para cambiar el plazo, tocar `DISCOVERY_TIMEOUT_SECONDS` y `PROTOCOL.md` §8.
+  - Tests: `printer-discovery.test.ts` y "a search" en `test/printer-discovery.e2e.test.ts` (al instante, en el `tick`, en el `hello`, caducada y respuesta tardía).
+- **Concepto:** **notificación más reconciliación**, igual que en D-117. Para el estado, guardar solo lo que alguien va a mirar.
 
 ## Pendientes
 

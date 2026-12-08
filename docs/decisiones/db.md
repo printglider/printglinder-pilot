@@ -179,6 +179,8 @@ La migración `20261209000000_payments` está explicada en `pagos.md`: valor `FA
 
 La migración `20261210000000_sweeps` añade el índice `payments(status, created_at)` para el barrido de pagos `PENDING` (D-107, en `barridos.md`).
 
+La migración `20261211000000_printer_discovery` hace opcional `printers.ipp_uri`, añade `printers.device_uuid` con el índice único `(tenant_id, device_uuid)` (D-131, en `admin.md`) y guarda en `edge_agents` la última búsqueda de impresoras de cada conector (D-133, en `gateway-conector.md`). No hay tablas nuevas, así que RLS no cambia.
+
 ## Pendientes
 
 | Tema | Quién decide | Dónde impacta |

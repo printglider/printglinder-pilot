@@ -12,23 +12,28 @@ import {
   UnprocessableEntityException,
   UseGuards,
 } from '@nestjs/common';
-import type { AgentResponse, PairingCodeResponse, RevokeAgentResponse } from '@selfprint/api-contract';
+import type { AgentResponse, PairingCodeResponse, PrinterDiscoveryResponse, RevokeAgentResponse } from '@selfprint/api-contract';
 import type { z } from 'zod';
 import { ZodBody } from '../../../common/http/zod-body.pipe.js';
 import type { AdminAccess } from '../application/admin-identity.port.js';
+import { DiscoverPrinters } from '../application/discover-printers.use-case.js';
 import { ManageAgents } from '../application/manage-agents.use-case.js';
 import { AdminAuthGuard, CurrentAdmin, RequireRole } from './admin-auth.guard.js';
-import { presentAgent, presentPairingCode, presentRevocation } from './admin-presenters.js';
-import { AgentCreateBody } from './admin-setup.schemas.js';
+import { presentAgent, presentDiscovery, presentPairingCode, presentRevocation } from './admin-presenters.js';
+import { AgentCreateBody, PrinterDiscoveryBody } from './admin-setup.schemas.js';
 
 /**
  * The shop's Edge Connectors (block 6b, D-118). Every member sees them; only the OWNER adds, re-pairs or revokes.
  * A pairing code is shown once (only its hash is stored) and is valid for 15 minutes (D-091).
+ * Every member sees a connector's search for printers; only the OWNER starts one (D-132).
  */
 @Controller('admin/tenants/:tenantId/agents')
 @UseGuards(AdminAuthGuard)
 export class AdminAgentsController {
-  constructor(private readonly agents: ManageAgents) {}
+  constructor(
+    private readonly agents: ManageAgents,
+    private readonly discovery: DiscoverPrinters,
+  ) {}
 
   @Get()
   @Header('Cache-Control', 'no-store')
@@ -71,5 +76,34 @@ export class AdminAgentsController {
     const result = await this.agents.revoke(access, agentId);
     if (!result.ok) throw new NotFoundException({ code: result.reason });
     return presentRevocation(result);
+  }
+
+  /**
+   * Asks the connector which printers it sees on its LAN (D-132). 202: the answer comes later, poll the GET below.
+   * If a search is still running, that one is returned (with its own probes) and no new one starts.
+   * 409 AGENT_OFFLINE: not seen for three heartbeats; 409 AGENT_REVOKED.
+   */
+  @Post(':agentId/discovery')
+  @RequireRole('OWNER')
+  @HttpCode(202)
+  @Header('Cache-Control', 'no-store')
+  async requestDiscovery(
+    @CurrentAdmin() access: AdminAccess,
+    @Param('agentId', ParseUUIDPipe) agentId: string,
+    @Body(new ZodBody(PrinterDiscoveryBody)) body: z.output<typeof PrinterDiscoveryBody>,
+  ): Promise<PrinterDiscoveryResponse> {
+    const result = await this.discovery.request(access, agentId, body.probe);
+    if (result.ok) return presentDiscovery(result.discovery);
+    if (result.reason === 'AGENT_NOT_FOUND') throw new NotFoundException({ code: result.reason });
+    throw new ConflictException({ code: result.reason });
+  }
+
+  /** The connector's last search: PENDING, DONE (with what it found) or EXPIRED. 404 DISCOVERY_NOT_FOUND: none yet. */
+  @Get(':agentId/discovery')
+  @Header('Cache-Control', 'no-store')
+  async currentDiscovery(@CurrentAdmin() access: AdminAccess, @Param('agentId', ParseUUIDPipe) agentId: string): Promise<PrinterDiscoveryResponse> {
+    const result = await this.discovery.current(access, agentId);
+    if (!result.ok) throw new NotFoundException({ code: result.reason });
+    return presentDiscovery(result.discovery);
   }
 }

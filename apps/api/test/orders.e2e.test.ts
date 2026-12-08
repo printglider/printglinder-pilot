@@ -8,6 +8,7 @@ const SHOP = '01940000-0000-7000-8000-00000000000a';
 const LOCATION = '01940000-0000-7000-8000-00000000a001';
 const PRINTER = '01940000-0000-7000-8000-0000000000a1';
 const PRINTER_OFFLINE = '01940000-0000-7000-8000-0000000000a2';
+const AGENT = '01940000-0000-7000-8000-0000000e0001';
 const NOW = new Date('2027-01-15T15:00:00.000Z');
 
 describe('customer order flow: create -> (file ready) -> quote', () => {
@@ -22,9 +23,10 @@ describe('customer order flow: create -> (file ready) -> quote', () => {
         VALUES ('${SHOP}', 'Sunshine Prints', 'ACTIVE', '${PLAN}', 'a@example.com', now());
       INSERT INTO locations (id, tenant_id, name, address, city, state, zip, county)
         VALUES ('${LOCATION}', '${SHOP}', 'Brickell', '1 St', 'Miami', 'FL', '33131', 'Miami-Dade');
-      INSERT INTO printers (id, tenant_id, location_id, name, vendor, ipp_uri, status, minimum_order_cents, updated_at) VALUES
-        ('${PRINTER}', '${SHOP}', '${LOCATION}', 'Front desk', 'KYOCERA', 'ipp://10.0.0.5/ipp/print', 'ONLINE', 100, now()),
-        ('${PRINTER_OFFLINE}', '${SHOP}', '${LOCATION}', 'Back room', 'KYOCERA', 'ipp://10.0.0.6/ipp/print', 'OFFLINE', 0, now());
+      INSERT INTO edge_agents (id, tenant_id, location_id, name) VALUES ('${AGENT}', '${SHOP}', '${LOCATION}', 'Front PC');
+      INSERT INTO printers (id, tenant_id, location_id, agent_id, name, vendor, ipp_uri, status, minimum_order_cents, updated_at) VALUES
+        ('${PRINTER}', '${SHOP}', '${LOCATION}', '${AGENT}', 'Front desk', 'KYOCERA', 'ipp://10.0.0.5/ipp/print', 'ONLINE', 100, now()),
+        ('${PRINTER_OFFLINE}', '${SHOP}', '${LOCATION}', '${AGENT}', 'Back room', 'KYOCERA', 'ipp://10.0.0.6/ipp/print', 'OFFLINE', 0, now());
       INSERT INTO printer_prices (id, tenant_id, printer_id, paper_size, color_mode, per_impression_cents) VALUES
         ('01940000-0000-7000-8000-0000000c0001', '${SHOP}', '${PRINTER}', 'LETTER', 'BW', 15),
         ('01940000-0000-7000-8000-0000000c0002', '${SHOP}', '${PRINTER}', 'LETTER', 'COLOR', 75);

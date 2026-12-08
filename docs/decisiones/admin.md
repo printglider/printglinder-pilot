@@ -4,6 +4,8 @@ Bloque 6: lo que usa el panel de la tienda. Los dos bloques están hechos:
 - **6a:** el login, el acceso por tienda, lo que necesita a una persona y cómo resolverlo;
 - **6b:** los roles, la tienda y sus ubicaciones, las impresoras, los precios, los QR y los conectores.
 
+Bloque 8: buscar impresoras a través de un conector y vincularlas a las impresoras de la tienda (D-131 a D-134; el protocolo en `edge-protocol.md`, D-129 y D-130, y la entrega en `gateway-conector.md`, D-133).
+
 ```
 apps/api/src/modules/admin/
 ├── application/
@@ -11,9 +13,10 @@ apps/api/src/modules/admin/
 │   ├── admin.repository.port.ts         usuarios, membresías, detalle de pedido, resolver
 │   ├── resolve-order.use-case.ts        cobrar, anular o reimprimir (D-113)
 │   ├── shop-setup.repository.port.ts    tienda, ubicaciones, impresoras, precios, QR y conectores (6b)
-│   ├── setup-rules.ts                   reglas puras: dónde puede ir una impresora, a quién reenviar config.sync, estado de un conector
-│   ├── manage-printers.use-case.ts      crear y cambiar impresoras, y avisar al gateway (D-117)
-│   ├── manage-agents.use-case.ts        alta, código nuevo y revocación de conectores (D-118)
+│   ├── setup-rules.ts                   reglas puras: dónde puede ir una impresora, a quién reenviar config.sync, estado de un conector, vínculo con el dispositivo (D-131, D-134)
+│   ├── manage-printers.use-case.ts      crear, cambiar y vincular impresoras, y avisar al gateway (D-117, D-134)
+│   ├── manage-agents.use-case.ts        alta, código nuevo y revocación de conectores (D-118); si están conectados (D-132)
+│   ├── discover-printers.use-case.ts    pedir una búsqueda de impresoras y enseñar la última (D-132)
 │   └── printer-qr.use-case.ts           URL del QR y reemisión (D-119)
 ├── infrastructure/
 │   ├── fake-admin-identity.ts           login falso para desarrollo y tests
@@ -26,7 +29,7 @@ apps/api/src/modules/admin/
     ├── admin.controller.ts              6a
     ├── admin-shop.controller.ts         tienda y ubicaciones
     ├── admin-printers.controller.ts     impresoras, precios y QR
-    └── admin-agents.controller.ts       conectores
+    └── admin-agents.controller.ts       conectores y búsqueda de impresoras
 ```
 
 Todas las rutas llevan `Authorization: Bearer <token del login>`. En local, `fake-admin:<auth_provider_id>`. Las de 6b cuelgan de `/admin/tenants/:tenantId`, que en la tabla se abrevia `…`.
@@ -40,16 +43,20 @@ Todas las rutas llevan `Authorization: Bearer <token del login>`. En local, `fak
 | `GET …` · `PATCH …` | Miembro · `OWNER` | La tienda. Solo se cambian `name` y `notificationEmail` (D-116) |
 | `GET …/locations` · `POST …/locations` · `PATCH …/locations/:id` | Miembro · `OWNER` · `OWNER` | Ubicaciones (D-116) |
 | `GET …/printers` · `GET …/printers/:id` | Miembro | Impresoras, con su estado, conector y precios |
-| `POST …/printers` · `PATCH …/printers/:id` | `OWNER` | Crear y cambiar. Reenvía `config.sync` si hace falta (D-117) |
+| `POST …/printers` · `PATCH …/printers/:id` | `OWNER` | Crear y cambiar. Reenvía `config.sync` si hace falta (D-117). Vincular a un dispositivo encontrado es este `PATCH` con `{ agentId, ippUri, deviceUuid }` (D-134) |
 | `PUT …/printers/:id/prices` | `OWNER` | `{ minimumOrderCents, prices: [{ paperSize, colorMode, perImpressionCents }] }`: sustituye la lista entera (D-120) |
 | `GET …/printers/:id/qr` | Miembro | `{ printerId, qrVersion, token, url }` para imprimir la pegatina (D-119) |
 | `POST …/printers/:id/qr/reissue` | `OWNER` | QR nuevo: las pegatinas anteriores dejan de valer (D-119) |
-| `GET …/agents` | Miembro | Conectores, con su estado (`WAITING_FOR_PAIRING`, `PAIRING_EXPIRED`, `PAIRED`, `REVOKED`) |
+| `GET …/agents` | Miembro | Conectores, con su estado (`WAITING_FOR_PAIRING`, `PAIRING_EXPIRED`, `PAIRED`, `REVOKED`) y `online` (D-132) |
 | `POST …/agents` | `OWNER` | `{ locationId, name }` → 201 `{ agentId, pairingCode, expiresAt }`. El código se muestra **una vez** (D-118) |
 | `POST …/agents/:id/pairing-code` | `OWNER` | Código nuevo para el mismo conector: la clave instalada deja de valer al instante (D-118) |
 | `POST …/agents/:id/revoke` | `OWNER` | Revocación definitiva (D-118) |
+| `POST …/agents/:id/discovery` | `OWNER` | `{ probe? }` → 202 con la búsqueda. Si ya hay una en curso, devuelve esa (D-132) |
+| `GET …/agents/:id/discovery` | Miembro | La última búsqueda: `PENDING`, `DONE` (con lo encontrado y `linkedPrinter`) o `EXPIRED` (D-132) |
 
 Errores de 6b: 403 `OWNER_ONLY` (D-115) · 404 cuando el id de la **ruta** no es de la tienda (`PRINTER_NOT_FOUND`, `LOCATION_NOT_FOUND`, `AGENT_NOT_FOUND`) · 422 cuando el **cuerpo** nombra algo que no se puede usar (`LOCATION_NOT_FOUND`, `AGENT_NOT_FOUND`, `AGENT_REVOKED`, `AGENT_IN_OTHER_LOCATION`) · 409 `PRINTER_HAS_OPEN_JOBS`, `AGENT_REVOKED` (código nuevo para uno revocado) y `QR_VERSION_EXHAUSTED`.
+
+Errores del bloque 8: 409 `DEVICE_ALREADY_LINKED` (D-134) · 409 `AGENT_OFFLINE` y `AGENT_REVOKED` al buscar · 404 `DISCOVERY_NOT_FOUND` si el conector nunca buscó (D-132).
 
 ### D-111 · Login del admin: Clerk en producción, proveedor falso mientras tanto
 - **Qué:** el login va detrás de `AdminIdentityVerifier`. Hoy solo existe `FakeAdminIdentity`: el token `fake-admin:<auth_provider_id>` nombra al usuario sin verificar nada. `ADMIN_AUTH_PROVIDER` solo admite `fake`, y `env.ts` lo **rechaza en producción**, igual que el proveedor de pago falso (D-099).
@@ -158,6 +165,7 @@ Errores de 6b: 403 `OWNER_ONLY` (D-115) · 404 cuando el id de la **ruta** no es
   - permitir el cambio de conector con trabajos abiertos: esos trabajos tendrían que pasar a `UNKNOWN`, como al revocar (D-118).
 - **Tests:** `setup-rules.test.ts` y "printers and config.sync" en `test/admin-setup.e2e.test.ts`.
 - **Concepto:** **notificación más reconciliación**. El aviso da rapidez y el sondeo da garantía. Si el aviso se pierde, el sistema llega igual al estado correcto.
+- **Ampliada por D-131 y D-134:** `deviceUuid` también cuenta como campo que ve el conector; vincular o desvincular cuenta como cambiar de conector; y desvincular (`ippUri: null`) una impresora con trabajos abiertos también da 409 `PRINTER_HAS_OPEN_JOBS`.
 
 ### D-118 · Conectores: alta, código nuevo y revocación (cierre `4401`)
 - **Qué:**
@@ -214,6 +222,75 @@ Errores de 6b: 403 `OWNER_ONLY` (D-115) · 404 cuando el id de la **ruta** no es
 - **Concepto:** **reemplazo idempotente**. Enviar el mismo `PUT` dos veces deja el mismo resultado.
 - **Ampliada por D-121:** `PriceListBody` está ahora en `packages/api-contract/src/admin.ts` y aplica los mismos límites.
 
+### D-131 · Impresora vinculada: dirección opcional y un dispositivo por impresora en cada tienda
+- **Qué:**
+  - `printers.ipp_uri` pasa a ser opcional y se añade `printers.device_uuid` (tipo `uuid`, opcional), con un índice único `(tenant_id, device_uuid)`. Varios NULL no chocan;
+  - una impresora está **vinculada** cuando tiene conector y dirección (`isLinked`). Solo entonces:
+    - va en el `config.sync` de su conector (`loadConfig`);
+    - el `heartbeat` de su conector cambia su estado (`recordHeartbeat`);
+    - acepta pedidos: `GET /q/:token` devuelve `acceptingOrders = vinculada y ONLINE`, y `POST /q/:token/orders` da 409 `PRINTER_NOT_ACCEPTING_ORDERS`;
+    - `DispatchPrintJob` la usa para pagar y para reimprimir (`printableBy`). Si no, 409 `PRINTER_NOT_ACCEPTING_ORDERS` antes de tocar la tarjeta;
+  - una impresora nueva sin vincular nace `OFFLINE` con `statusReasons: ['not-linked']`;
+  - vincular o desvincular cuenta, para `config.sync`, como cambiar de conector (`agentsToResync`, D-117);
+  - `PrinterResponse` añade `deviceUuid` y `linked`.
+- **Dónde:** `schema.prisma` y la migración `20261211000000_printer_discovery`, `setup-rules.ts` (`isLinked`, `agentsToResync`), `prisma-agent.repository.ts`, `dispatch-print-job.use-case.ts`, `apps/api/src/modules/checkout/` (`linked` en el catálogo), `packages/api-contract/src/admin.ts`.
+- **Por qué:** con la búsqueda (D-129), el orden natural es crear primero "Impresora 1" (con sus precios y su QR) y vincularla después. Con `ipp_uri` obligatorio había que inventarse una dirección.
+- **Por qué mirar `linked` además de `ONLINE`:** una impresora sin vincular no debería llegar nunca a `ONLINE` (el latido la ignora y un cambio de vínculo la pone `OFFLINE`, D-134). Aun así, una fila antigua o una edición a mano no deben bastar para cobrar algo que nadie puede imprimir.
+- **Por qué único por tienda y no global:** el uuid lo dice la impresora, no es un secreto ni una prueba. Con un índice global, una tienda podría bloquear a otra declarando su uuid, y el 409 revelaría que ese dispositivo existe en otro sitio.
+- **Cambio de comportamiento:** antes, una impresora sin conector pero `ONLINE` aceptaba pedidos en el checkout. Los e2e antiguos que la sembraban así (`checkout`, `orders`, `documents`, `contract`) ahora le añaden un conector.
+- **Alternativa descartada:** una tabla `devices` aparte. Con un dispositivo por impresora del admin, dos columnas bastan.
+- **Si cambia el requisito:**
+  - para tener varias direcciones por impresora (ipp e ipps), habría que pasar a una tabla hija;
+  - para que una impresora sin conector acepte pedidos (por ejemplo, con otro tipo de envío), tocar `isLinked`, `printableBy` y `linked` en el catálogo.
+  - Tests: `packages/db/src/schema.test.ts`, `setup-rules.test.ts` y "linking a printer to a device" en `test/printer-discovery.e2e.test.ts`.
+- **Concepto:** **hacer explícito el estado derivado.** "Vinculada" se calcula en un solo sitio y todos los que deciden (checkout, pago, conector) preguntan lo mismo.
+
+### D-132 · Buscar impresoras desde el admin: `POST` y `GET …/agents/:agentId/discovery`
+- **Qué:**
+  - `POST …/agents/:agentId/discovery`, solo `OWNER` (D-115), con cuerpo opcional `{ probe }`. Devuelve 202 con **la búsqueda entera** (`PrinterDiscoveryResponse`), no solo `{ discoveryId }`: la pantalla la pinta sin otra petición;
+  - si ya hay una búsqueda `PENDING`, devuelve esa con sus propios sondeos y no envía nada (dos clics son una búsqueda). La fila del conector se bloquea (`FOR UPDATE`) mientras se decide;
+  - 409 `AGENT_OFFLINE` si el conector no se ve desde hace tres heartbeats, o nunca. Es la misma regla que el barrido de D-092, ahora compartida en `agent-liveness.ts`. También 409 `AGENT_REVOKED` y 404 `AGENT_NOT_FOUND`;
+  - `GET …/agents/:agentId/discovery`, para cualquier miembro: `status` (`PENDING`, `DONE` o `EXPIRED` a los 60 s), `requestedAt`, `deliveredAt`, `discoveredAt`, `expiresAt`, `probe`, `printers` y `unreachable`. 404 `DISCOVERY_NOT_FOUND` si ese conector nunca buscó;
+  - cada impresora encontrada lleva `linkedPrinter` (`{ id, name }` o null), calculado por `linkedPrinterFor`:
+    - primero por `deviceUuid`, en toda la tienda;
+    - si no, por `uri`, entre las impresoras del mismo conector, y solo si una de las dos no tiene uuid;
+  - `AgentResponse` añade `online` (visto en los últimos tres heartbeats y sin revocar), para desactivar el botón "Buscar" antes de que dé 409;
+  - `probe` se valida en el contrato (`ProbeTarget`): se quitan los espacios y se aceptan una IP, un nombre de host con puerto opcional o una URI `ipp://`/`ipps://`, hasta 10. La API no resuelve ni contacta nada: solo lo pasa al conector;
+  - las dos rutas llevan `Cache-Control: no-store`.
+- **Dónde:** `discover-printers.use-case.ts`, `admin-agents.controller.ts`, `admin-presenters.ts` (`presentDiscovery`), `PrismaShopSetupRepository.requestDiscovery/findDiscovery`, `setup-rules.ts` (`linkedPrinterFor`), `manage-agents.use-case.ts` (`online`), `packages/api-contract/src/admin.ts` y `routes.ts`.
+- **Por qué 202 y consultar, y no esperar la respuesta:** la búsqueda tarda hasta 30 s. Una petición colgada tanto tiempo choca con los timeouts de Vercel y del balanceador, y no sobrevive a que el conector esté en otra instancia. El admin consulta el `GET` cada 2 s mientras esté `PENDING`, como con el documento (D-126).
+- **Por qué `AGENT_OFFLINE` de entrada:** con el conector apagado, la búsqueda caducaría sin respuesta y la tienda esperaría 60 s para nada.
+- **Por qué la coincidencia por `uri` solo en el mismo conector:** dos ubicaciones pueden usar la misma IP privada (`192.168.1.10`) para impresoras distintas.
+- **Por qué STAFF puede ver la búsqueda:** suele ser quien está delante de la impresora. Lanzarla cambia la configuración de la tienda, así que solo el `OWNER` puede (D-115).
+- **Alternativa descartada:** SSE o WebSocket hacia el navegador. Es otra pieza para algo que una tienda hace pocas veces al año.
+- **Si cambia el requisito:**
+  - para que STAFF pueda buscar, quitar `@RequireRole('OWNER')` del `POST` y el 403 del contrato;
+  - para cambiar el criterio de "conectado", tocar `MISSED_HEARTBEATS` en `agent-liveness.ts`, que también usa el barrido.
+  - Tests: "who can search" y "a search" en `test/printer-discovery.e2e.test.ts`, `printer-discovery.test.ts` y `setup-rules.test.ts`.
+- **Concepto:** **petición asíncrona.** Se acepta, se devuelve un recurso con su estado y el cliente lo consulta hasta que termina.
+
+### D-134 · Vincular es el `PATCH` de la impresora; un cambio de vínculo la pone `OFFLINE`
+- **Qué:**
+  - no hay ruta nueva: vincular es `PATCH …/printers/:id { agentId, ippUri, deviceUuid }` con lo que se eligió de la lista (o lo mismo en el `POST` al crearla). Su conector recibe un `config.sync` con `deviceUuid` (D-130);
+  - el dispositivo va con su dirección (`nextDeviceUuid`):
+    - `deviceUuid` solo viaja con `ippUri`; si no, 400 `VALIDATION_FAILED`, por un `refine` del contrato;
+    - una `ippUri` nueva sin `deviceUuid` lo borra, porque no se sabe qué hay en la dirección nueva;
+    - la misma `ippUri` lo conserva;
+    - `{ ippUri: null }` desvincula y lo borra;
+    - se guarda en minúsculas;
+  - 409 `DEVICE_ALREADY_LINKED` si el dispositivo ya es de otra impresora de la tienda. Se comprueba antes de escribir, y el índice único (D-131) cubre dos vínculos a la vez (error P2002 de Prisma);
+  - 409 `PRINTER_HAS_OPEN_JOBS` también al desvincular (`ippUri: null`) una impresora con trabajos sin terminar, igual que al cambiarla de conector (D-117): su conector dejaría de conocerla. Cambiar la dirección por otra sí se permite;
+  - un cambio de conector, dirección o dispositivo la pone `OFFLINE` con `statusReasons: ['link-changed']`, o `['not-linked']` si queda sin vincular, hasta que el heartbeat de su conector diga cómo está (`statusAfterLinkChange`).
+- **Dónde:** `setup-rules.ts` (`nextDeviceUuid`, `statusAfterLinkChange`), `PrismaShopSetupRepository.createPrinter/updatePrinter` (`deviceTaken`, `deviceUnique`), `manage-printers.use-case.ts`, `admin-printers.controller.ts`, `PrinterPatchBody` y `PrinterCreateBody` en el contrato.
+- **Por qué el `PATCH` y no `POST …/printers/:id/link`:** vincular es cambiar tres campos de la impresora. Una ruta aparte repetiría las reglas de D-117 (misma ubicación, trabajos abiertos, `config.sync`) por otro camino.
+- **Por qué `OFFLINE` al cambiar:** el estado que tenía se refería al dispositivo anterior. Así no se acepta un pedido hasta que el conector haya visto el nuevo.
+- **Alternativa descartada:** aceptar un `deviceUuid` sin dirección. El uuid solo tiene sentido junto a la dirección donde se leyó.
+- **Si cambia el requisito:**
+  - para que la impresora siga a su dispositivo cuando cambia de IP, ver D-130;
+  - para dejar desvincular con trabajos abiertos, esos trabajos tendrían que pasar a `UNKNOWN`, como al revocar (D-118).
+  - Tests: `setup-rules.test.ts` y "linking a printer to a device" en `test/printer-discovery.e2e.test.ts`.
+- **Concepto:** **reutilizar la operación que ya existe.** Las reglas de una impresora están en un solo camino de escritura.
+
 ## Pendientes
 
 | Tema | Quién decide | Dónde impacta |
@@ -224,3 +301,4 @@ Errores de 6b: 403 `OWNER_ONLY` (D-115) · 404 cuando el id de la **ruta** no es
 | Cobrar solo una parte en `PARTIAL` | Tech lead (negocio) | `PaymentGateway.capture` con importe + outbox |
 | Invitar a empleados (crear `users` y `memberships`) | Tech lead | Con Clerk, antes de producción |
 | Conectar Clerk | Tech lead | `docs/antes-de-produccion.md` |
+| Pantalla del admin para buscar y vincular impresoras. El flujo está en `AGENTS.md` §6 | Bloque 9 (web del admin) | `apps/admin` (D-132, D-134) |

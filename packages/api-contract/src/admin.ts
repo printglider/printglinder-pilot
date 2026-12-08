@@ -166,9 +166,13 @@ export const PrinterResponse = z
     name: z.string(),
     vendor: PrinterVendor,
     model: z.string().nullable(),
-    ippUri: z.string(),
+    ippUri: z.string().nullable().describe('Address of the linked device. Null: not linked yet (D-131).'),
+    deviceUuid: z.string().nullable().describe('IPP printer-uuid of the linked device, lowercase. Null: no device check (D-130).'),
+    linked: z
+      .boolean()
+      .describe('Has a connector and an address: the only state in which it takes orders (D-131). False: show it as not linked.'),
     enabled: z.boolean(),
-    status: PrinterStatus.describe('Reported by the connector (D-092), never set by the admin.'),
+    status: PrinterStatus.describe('Reported by the connector (D-092), never set by the admin. OFFLINE while not linked.'),
     statusReasons: z.array(z.string()).describe('Raw IPP printer-state-reasons, e.g. media-empty.'),
     statusChangedAt: IsoDateTime.nullable(),
     location: Ref,
@@ -192,27 +196,53 @@ const PrinterFields = {
   model: z.string().trim().min(1).max(100).nullable(),
   ippUri: z
     .string()
-    .max(500)
+    .max(255)
     .regex(/^ipps?:\/\/\S+$/, 'an ipp:// or ipps:// address, e.g. ipp://192.168.1.50:631/ipp/print')
     .refine(URL.canParse, 'must be a valid address')
-    .describe("Address inside the shop's LAN, as the connector uses it (PROTOCOL.md, PrinterConfig)."),
+    .nullable()
+    .describe("Address inside the shop's LAN, as the connector uses it: the `uri` of a discovered printer, or typed by hand. null: not linked (D-131)."),
+  deviceUuid: z
+    .string()
+    .regex(/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/, 'a printer-uuid, e.g. 4509a320-00a0-008f-00b6-002507510eca')
+    .nullable()
+    .describe('The `deviceUuid` of a discovered printer, sent with its `uri` as ippUri. A new ippUri without it clears it (D-134).'),
   enabled: z.boolean().describe('false retires the printer: there is no DELETE (D-116).'),
   maxPages: bounded('maxPages'),
   maxCopies: bounded('maxCopies'),
 };
+
+/** A device uuid only makes sense with the address it was found at, in the same body (D-134). */
+const deviceNeedsAddress = (body: { ippUri?: string | null | undefined; deviceUuid?: string | null | undefined }) =>
+  body.deviceUuid === undefined || body.deviceUuid === null || (body.ippUri !== undefined && body.ippUri !== null);
+const DEVICE_NEEDS_ADDRESS = { message: 'send deviceUuid together with the ippUri it was found at', path: ['deviceUuid'] };
 
 export const PrinterCreateBody = z
   .strictObject({
     ...PrinterFields,
     agentId: PrinterFields.agentId.default(null),
     model: PrinterFields.model.default(null),
+    ippUri: PrinterFields.ippUri.default(null),
+    deviceUuid: PrinterFields.deviceUuid.default(null),
     enabled: PrinterFields.enabled.default(true),
     maxPages: PrinterFields.maxPages.default(DEFAULT_PRINT_LIMITS.maxPages),
     maxCopies: PrinterFields.maxCopies.default(DEFAULT_PRINT_LIMITS.maxCopies),
   })
-  .meta({ id: 'PrinterCreateBody', description: 'A new printer starts OFFLINE until its connector reports it (D-117).' });
+  .refine(deviceNeedsAddress, DEVICE_NEEDS_ADDRESS)
+  .meta({
+    id: 'PrinterCreateBody',
+    description:
+      'Without agentId and ippUri the printer exists but is not linked, and takes no orders until it is (D-131). It starts OFFLINE until its connector reports it (D-117).',
+  });
 
-export const PrinterPatchBody = z.strictObject(PrinterFields).partial().refine(notEmpty, NOTHING_TO_CHANGE).meta({ id: 'PrinterPatchBody' });
+export const PrinterPatchBody = z
+  .strictObject(PrinterFields)
+  .partial()
+  .refine(notEmpty, NOTHING_TO_CHANGE)
+  .refine(deviceNeedsAddress, DEVICE_NEEDS_ADDRESS)
+  .meta({
+    id: 'PrinterPatchBody',
+    description: 'Link a discovered printer: { agentId, ippUri: uri, deviceUuid }. Unlink: { ippUri: null }, which clears deviceUuid too (D-134).',
+  });
 
 export const PriceListBody = z
   .strictObject({
@@ -246,6 +276,9 @@ export const AgentResponse = z
     pairingExpiresAt: IsoDateTime.nullable(),
     agentVersion: z.string().nullable(),
     lastSeenAt: IsoDateTime.nullable(),
+    online: z
+      .boolean()
+      .describe('Seen in the last three heartbeats and not revoked: it can search for printers now (D-132). The same rule that sets its printers OFFLINE.'),
     revokedAt: IsoDateTime.nullable(),
     printers: z.array(Ref),
     createdAt: IsoDateTime,
@@ -272,6 +305,70 @@ export const RevokeAgentResponse = z
   })
   .meta({ id: 'RevokeAgentResponse' });
 
+// ---------- printer discovery (D-129 to D-134) ----------
+
+export const DiscoveryStatus = z
+  .enum(['PENDING', 'DONE', 'EXPIRED'])
+  .meta({ id: 'DiscoveryStatus', description: 'PENDING: ask again in 2 s. DONE: the connector answered. EXPIRED: no answer within 60 s.' });
+
+export const DiscoveredPrinterState = z
+  .enum(['IDLE', 'PROCESSING', 'STOPPED', 'UNKNOWN'])
+  .meta({ id: 'DiscoveredPrinterState', description: 'IPP printer-state as the printer reported it during the search.' });
+
+/** Typed by the shop for a LAN where mDNS is blocked: an IP address, a host name (optionally :port) or an ipp(s):// URI. */
+const ProbeTarget = z
+  .string()
+  .trim()
+  .min(1)
+  .max(255)
+  .regex(
+    /^(?:ipps?:\/\/\S+|(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)(?::\d{1,5})?)$/,
+    'an IP address, a host name or an ipp:// address, e.g. 192.168.1.80',
+  )
+  .refine((value) => !/^ipps?:/.test(value) || URL.canParse(value), 'must be a valid address');
+
+export const PrinterDiscoveryBody = z
+  .strictObject({
+    probe: z
+      .array(ProbeTarget)
+      .max(10)
+      .default([])
+      .describe('Addresses to check besides what the connector finds by itself over mDNS. Optional; at most 10.'),
+  })
+  .meta({ id: 'PrinterDiscoveryBody' });
+
+export const DiscoveredPrinterResponse = z
+  .strictObject({
+    uri: z.string().describe('Send it as ippUri to link this device (PATCH …/printers/:id).'),
+    deviceUuid: z.string().nullable().describe('Send it with uri as deviceUuid. Null: the device reports none; link it by uri alone.'),
+    name: z.string().describe('Reported by the device: untrusted text, show it as plain text.'),
+    makeAndModel: z.string().nullable(),
+    host: z.string(),
+    state: DiscoveredPrinterState,
+    acceptsPdf: z.boolean().nullable().describe('false: the device does not take PDF, so it cannot print Self Print orders. Null: unknown.'),
+    color: z.boolean().nullable(),
+    duplex: z.boolean().nullable(),
+    linkedPrinter: Ref.nullable().describe(
+      'The printer of this shop already linked to this device: by deviceUuid, or else by uri on the same connector. Null: free to link.',
+    ),
+  })
+  .meta({ id: 'DiscoveredPrinter', description: 'A printer the connector found on its LAN (PROTOCOL.md §8).' });
+
+export const PrinterDiscoveryResponse = z
+  .strictObject({
+    discoveryId: Uuid,
+    agentId: Uuid,
+    status: DiscoveryStatus,
+    probe: z.array(z.string()).describe('The addresses typed for this search.'),
+    requestedAt: IsoDateTime,
+    deliveredAt: IsoDateTime.nullable().describe('When the request left for the connector. Null: not delivered yet.'),
+    discoveredAt: IsoDateTime.nullable(),
+    expiresAt: IsoDateTime.describe('A PENDING search becomes EXPIRED at this time.'),
+    printers: z.array(DiscoveredPrinterResponse).describe('Empty until DONE.'),
+    unreachable: z.array(z.string()).describe('Typed addresses that did not answer as a printer.'),
+  })
+  .meta({ id: 'PrinterDiscoveryResponse', description: "A connector's last printer search. Only the last one is kept (D-131)." });
+
 // ---------- types: responses as they arrive, bodies as they are sent (a field with a default is optional) ----------
 
 export type AdminRole = z.output<typeof AdminRole>;
@@ -296,3 +393,7 @@ export type AgentResponse = z.output<typeof AgentResponse>;
 export type AgentCreateBody = z.input<typeof AgentCreateBody>;
 export type PairingCodeResponse = z.output<typeof PairingCodeResponse>;
 export type RevokeAgentResponse = z.output<typeof RevokeAgentResponse>;
+export type DiscoveryStatus = z.output<typeof DiscoveryStatus>;
+export type PrinterDiscoveryBody = z.input<typeof PrinterDiscoveryBody>;
+export type DiscoveredPrinterResponse = z.output<typeof DiscoveredPrinterResponse>;
+export type PrinterDiscoveryResponse = z.output<typeof PrinterDiscoveryResponse>;

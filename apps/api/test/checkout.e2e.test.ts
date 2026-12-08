@@ -9,6 +9,8 @@ const SHOP_B = '01930000-0000-7000-8000-00000000000b';
 const PRINTER_A = '01930000-0000-7000-8000-0000000000a1';
 const PRINTER_B = '01930000-0000-7000-8000-0000000000b1';
 const PRINTER_A_OFF = '01930000-0000-7000-8000-0000000000a2';
+const AGENT_A = '01930000-0000-7000-8000-0000000e00a1';
+const AGENT_B = '01930000-0000-7000-8000-0000000e00b1';
 const CHECKOUT_ORIGIN = 'http://localhost:3001';
 
 describe('GET /q/:token (checkout entry point)', () => {
@@ -26,10 +28,13 @@ describe('GET /q/:token (checkout entry point)', () => {
       INSERT INTO locations (id, tenant_id, name, address, city, state, zip, county) VALUES
         ('01930000-0000-7000-8000-00000000a001', '${SHOP_A}', 'Brickell', '1 St', 'Miami', 'FL', '33131', 'Miami-Dade'),
         ('01930000-0000-7000-8000-00000000b001', '${SHOP_B}', 'Downtown', '2 St', 'Tampa', 'FL', '33602', 'Hillsborough');
-      INSERT INTO printers (id, tenant_id, location_id, name, vendor, ipp_uri, status, qr_version, minimum_order_cents, enabled, updated_at) VALUES
-        ('${PRINTER_A}', '${SHOP_A}', '01930000-0000-7000-8000-00000000a001', 'Front desk', 'KYOCERA', 'ipp://10.0.0.5/ipp/print', 'ONLINE', 2, 100, true, now()),
-        ('${PRINTER_A_OFF}', '${SHOP_A}', '01930000-0000-7000-8000-00000000a001', 'Back room', 'KONICA_MINOLTA', 'ipp://10.0.0.6/ipp/print', 'OFFLINE', 1, 0, false, now()),
-        ('${PRINTER_B}', '${SHOP_B}', '01930000-0000-7000-8000-00000000b001', 'Kiosk', 'KYOCERA', 'ipp://10.1.0.5/ipp/print', 'ONLINE', 1, 0, true, now());
+      INSERT INTO edge_agents (id, tenant_id, location_id, name) VALUES
+        ('${AGENT_A}', '${SHOP_A}', '01930000-0000-7000-8000-00000000a001', 'Front PC'),
+        ('${AGENT_B}', '${SHOP_B}', '01930000-0000-7000-8000-00000000b001', 'Kiosk PC');
+      INSERT INTO printers (id, tenant_id, location_id, agent_id, name, vendor, ipp_uri, status, qr_version, minimum_order_cents, enabled, updated_at) VALUES
+        ('${PRINTER_A}', '${SHOP_A}', '01930000-0000-7000-8000-00000000a001', '${AGENT_A}', 'Front desk', 'KYOCERA', 'ipp://10.0.0.5/ipp/print', 'ONLINE', 2, 100, true, now()),
+        ('${PRINTER_A_OFF}', '${SHOP_A}', '01930000-0000-7000-8000-00000000a001', '${AGENT_A}', 'Back room', 'KONICA_MINOLTA', 'ipp://10.0.0.6/ipp/print', 'OFFLINE', 1, 0, false, now()),
+        ('${PRINTER_B}', '${SHOP_B}', '01930000-0000-7000-8000-00000000b001', '${AGENT_B}', 'Kiosk', 'KYOCERA', 'ipp://10.1.0.5/ipp/print', 'ONLINE', 1, 0, true, now());
       INSERT INTO printer_prices (id, tenant_id, printer_id, paper_size, color_mode, per_impression_cents) VALUES
         ('01930000-0000-7000-8000-0000000c0001', '${SHOP_A}', '${PRINTER_A}', 'LETTER', 'BW', 15),
         ('01930000-0000-7000-8000-0000000c0002', '${SHOP_A}', '${PRINTER_A}', 'LETTER', 'COLOR', 75);

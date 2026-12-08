@@ -12,6 +12,7 @@ const SHOP = '01980000-0000-7000-8000-00000000000a';
 const LOCATION = '01980000-0000-7000-8000-00000000a001';
 const PRINTER = '01980000-0000-7000-8000-0000000000a1';
 const OWNER = '01980000-0000-7000-8000-0000000d0001';
+const AGENT = '01980000-0000-7000-8000-0000000e0001';
 const ADMIN_ORIGIN = 'http://localhost:3002';
 
 /** A secret that must never reach a response body, even when something breaks. */
@@ -38,8 +39,9 @@ describe('API contract (D-121 to D-125)', () => {
         ('${SHOP}', 'Sunshine Prints', 'ACTIVE', '${PLAN}', 'a@example.com', now());
       INSERT INTO locations (id, tenant_id, name, address, city, state, zip, county) VALUES
         ('${LOCATION}', '${SHOP}', 'Brickell', '1 St', 'Miami', 'FL', '33131', 'Miami-Dade');
-      INSERT INTO printers (id, tenant_id, location_id, name, vendor, ipp_uri, status, minimum_order_cents, updated_at) VALUES
-        ('${PRINTER}', '${SHOP}', '${LOCATION}', 'Front desk', 'KYOCERA', 'ipp://10.0.0.5/ipp/print', 'ONLINE', 0, now());
+      INSERT INTO edge_agents (id, tenant_id, location_id, name) VALUES ('${AGENT}', '${SHOP}', '${LOCATION}', 'Front PC');
+      INSERT INTO printers (id, tenant_id, location_id, agent_id, name, vendor, ipp_uri, status, minimum_order_cents, updated_at) VALUES
+        ('${PRINTER}', '${SHOP}', '${LOCATION}', '${AGENT}', 'Front desk', 'KYOCERA', 'ipp://10.0.0.5/ipp/print', 'ONLINE', 0, now());
       INSERT INTO users (id, auth_provider_id, email) VALUES ('${OWNER}', 'owner_1', 'owner@example.com');
       INSERT INTO memberships (id, tenant_id, user_id, role) VALUES (gen_random_uuid(), '${SHOP}', '${OWNER}', 'OWNER');
     `);

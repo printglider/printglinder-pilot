@@ -108,13 +108,14 @@ export class AdminPrintersController {
   }
 
   /**
-   * 404: the printer of the route is not this shop's. 409: it has unfinished jobs on the connector it leaves.
+   * 404: the printer of the route is not this shop's. 409: it has unfinished jobs on the connector it leaves, or the
+   * device it links to is already another printer of the shop (DEVICE_ALREADY_LINKED, D-134).
    * 422: the body names a location or connector that cannot be used (D-117).
    */
   private async saved(access: AdminAccess, result: PrinterWriteResult): Promise<PrinterResponse> {
     if (result.ok) return this.found(await this.setup.findPrinter(access.tenantId, result.printerId));
     if (result.reason === 'PRINTER_NOT_FOUND') throw new NotFoundException({ code: result.reason });
-    if (result.reason === 'PRINTER_HAS_OPEN_JOBS') throw new ConflictException({ code: result.reason });
+    if (result.reason === 'PRINTER_HAS_OPEN_JOBS' || result.reason === 'DEVICE_ALREADY_LINKED') throw new ConflictException({ code: result.reason });
     throw new UnprocessableEntityException({ code: result.reason });
   }
 

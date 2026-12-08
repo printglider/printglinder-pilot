@@ -41,14 +41,70 @@ export const AgentJobState = z.enum([
   'UNKNOWN', // lost track of the job after submission (e.g. printer rebooted)
 ]);
 
+/**
+ * IPP `printer-uuid` without its `urn:uuid:` prefix, e.g. 4509a320-00a0-008f-00b6-002507510eca. Any hex case on the
+ * wire; the cloud stores it in lowercase. Firmware does not always follow RFC 4122 versions, so only the shape counts.
+ */
+export const DeviceUuid = z.string().regex(/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/);
+
+/** ipp:// or ipps:// address inside the shop's LAN, e.g. ipp://192.168.1.50:631/ipp/print */
+const IppUri = z.string().max(255).regex(/^ipps?:\/\/\S+$/);
+
+/** Only printers linked to a device (with an address) are sent: an unlinked printer does not exist for the agent (D-131). */
 export const PrinterConfig = z.object({
   printerId: z.uuid(),
   name: z.string().min(1),
   vendor: z.enum(['KYOCERA', 'KONICA_MINOLTA', 'OTHER']),
-  /** Address inside the shop's LAN, e.g. ipp://192.168.1.50:631/ipp/print */
-  ippUri: z.string().regex(/^ipps?:\/\//),
+  ippUri: IppUri,
+  /**
+   * The device this printer was linked to (D-130). When present, before every job the agent reads `printer-uuid`
+   * from `ippUri` and rejects the job with DEVICE_MISMATCH if it differs: the address now belongs to another printer
+   * (DHCP gave it away). Absent: the address was typed by hand or the printer has no uuid; no check.
+   */
+  deviceUuid: DeviceUuid.optional(),
   enabled: z.boolean(),
 });
+
+// ---------- printer discovery (D-129) ----------
+
+/** Limits of a discovery, so the answer fits in one 64 KiB frame. PROTOCOL.md §9. */
+export const PRINTER_DISCOVERY = {
+  /** Addresses the shop typed by hand, for networks where mDNS is blocked. */
+  maxProbes: 10,
+  /** Printers in one answer. With more on the LAN, the probed ones go first. */
+  maxPrinters: 32,
+  /** The agent answers within this time, even with partial results. The cloud gives up at 60 s. */
+  answerWithinSec: 30,
+} as const;
+
+/** IPP printer-state (RFC 8011 §5.4.11): 3 idle, 4 processing, 5 stopped. UNKNOWN when it did not answer. */
+export const DiscoveredPrinterState = z.enum(['IDLE', 'PROCESSING', 'STOPPED', 'UNKNOWN']);
+
+/**
+ * One printer the agent found. Everything here comes from the LAN (mDNS TXT records, IPP attributes) and is
+ * untrusted text: the agent strips control characters and truncates to these limits before sending, and the
+ * admin shows it as plain text.
+ */
+export const DiscoveredPrinter = z.object({
+  /** The address to put in the printer's config: `ippUri` when the shop links it. */
+  uri: IppUri,
+  /** IPP printer-uuid, null when the printer does not report one. */
+  deviceUuid: DeviceUuid.nullable(),
+  /** printer-info, printer-name or the mDNS instance name, in that order. */
+  name: z.string().min(1).max(127),
+  /** printer-make-and-model, e.g. "Kyocera ECOSYS M3655idn". */
+  makeAndModel: z.string().max(127).nullable(),
+  /** Host name or IP address from the URI. */
+  host: z.string().min(1).max(253),
+  state: DiscoveredPrinterState,
+  /** document-format-supported lists application/pdf. Null: unknown. */
+  acceptsPdf: z.boolean().nullable(),
+  /** color-supported. Null: unknown. */
+  color: z.boolean().nullable(),
+  /** sides-supported lists a two-sided value. Null: unknown. */
+  duplex: z.boolean().nullable(),
+});
+export type DiscoveredPrinter = z.output<typeof DiscoveredPrinter>;
 
 // ---------- envelope ----------
 
@@ -102,6 +158,8 @@ export const JobRejected = envelope(
       'CHECKSUM_MISMATCH',
       'DOCUMENT_EXPIRED',
       'CANCELLED',
+      /** The printer at ippUri reports another printer-uuid than PrinterConfig.deviceUuid (D-130). */
+      'DEVICE_MISMATCH',
     ]),
     detail: z.string().optional(),
   }),
@@ -187,6 +245,31 @@ export const JobDispatch = envelope(
 /** Only effective while the agent has not submitted the job. Answered with job.rejected(CANCELLED). */
 export const JobCancel = envelope('job.cancel', z.object({ jobId: z.uuid() }));
 
+/**
+ * The shop asked from the admin which printers this agent can see (D-129). The agent browses DNS-SD
+ * (_ipp._tcp, _ipps._tcp), asks each one and every `probe` for its attributes (Get-Printer-Attributes) and answers
+ * with printers.discovered within PRINTER_DISCOVERY.answerWithinSec. The same discoveryId again means the same search.
+ */
+export const PrintersDiscover = envelope(
+  'printers.discover',
+  z.object({
+    discoveryId: z.uuid(),
+    /** IP addresses, host names (optionally with :port) or ipp(s):// URIs typed by the shop. Untrusted: probe with IPP only. */
+    probe: z.array(z.string().min(1).max(255)).max(PRINTER_DISCOVERY.maxProbes),
+  }),
+);
+
+/** Answer to printers.discover. Sent once per discoveryId; the cloud keeps the first answer and ignores late ones. */
+export const PrintersDiscovered = envelope(
+  'printers.discovered',
+  z.object({
+    discoveryId: z.uuid(),
+    printers: z.array(DiscoveredPrinter).max(PRINTER_DISCOVERY.maxPrinters),
+    /** The `probe` entries that did not answer as an IPP printer, as they were received. */
+    unreachable: z.array(z.string().min(1).max(255)).max(PRINTER_DISCOVERY.maxProbes),
+  }),
+);
+
 // ---------- both directions ----------
 
 export const Ack = envelope('ack', z.object({ ackOf: z.uuid() }));
@@ -202,11 +285,12 @@ export const AgentToCloud = z.discriminatedUnion('type', [
   JobProgress,
   JobCompleted,
   JobFailed,
+  PrintersDiscovered,
   Ack,
 ]);
 export type AgentToCloud = z.infer<typeof AgentToCloud>;
 
-export const CloudToAgent = z.discriminatedUnion('type', [Welcome, ConfigSync, JobDispatch, JobCancel, Ack]);
+export const CloudToAgent = z.discriminatedUnion('type', [Welcome, ConfigSync, JobDispatch, JobCancel, PrintersDiscover, Ack]);
 export type CloudToAgent = z.infer<typeof CloudToAgent>;
 
 /**
@@ -223,6 +307,8 @@ export const RELIABLE_TYPES: ReadonlySet<string> = new Set([
   'config.sync',
   'job.dispatch',
   'job.cancel',
+  'printers.discover',
+  'printers.discovered',
 ]);
 
 // ---------- pairing (HTTPS, before the socket exists) ----------

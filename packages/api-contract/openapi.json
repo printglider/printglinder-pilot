@@ -2453,7 +2453,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Add a printer; its connector gets config.sync (D-117)",
+        "summary": "Add a printer, linked to a device or not yet; a linked one reaches its connector in config.sync (D-117, D-131)",
         "security": [
           {
             "adminToken": []
@@ -2577,6 +2577,28 @@
                       "type": "string",
                       "enum": [
                         "TENANT_NOT_FOUND"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "DEVICE_ALREADY_LINKED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "DEVICE_ALREADY_LINKED"
                       ]
                     }
                   }
@@ -2793,7 +2815,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Change a printer; retire it with enabled: false (D-117)",
+        "summary": "Change a printer: link it to a discovered device, unlink it, or retire it with enabled: false (D-117, D-134)",
         "security": [
           {
             "adminToken": []
@@ -2936,7 +2958,7 @@
             }
           },
           "409": {
-            "description": "PRINTER_HAS_OPEN_JOBS",
+            "description": "PRINTER_HAS_OPEN_JOBS, DEVICE_ALREADY_LINKED",
             "content": {
               "application/json": {
                 "schema": {
@@ -2949,7 +2971,8 @@
                     "code": {
                       "type": "string",
                       "enum": [
-                        "PRINTER_HAS_OPEN_JOBS"
+                        "PRINTER_HAS_OPEN_JOBS",
+                        "DEVICE_ALREADY_LINKED"
                       ]
                     }
                   }
@@ -4000,6 +4023,356 @@
         }
       }
     },
+    "/admin/tenants/{tenantId}/agents/{agentId}/discovery": {
+      "post": {
+        "operationId": "requestPrinterDiscovery",
+        "tags": [
+          "admin"
+        ],
+        "summary": "Ask the connector which printers it sees on its LAN. A search still running is returned as it is (D-132)",
+        "security": [
+          {
+            "adminToken": []
+          }
+        ],
+        "description": "OWNER only: a STAFF member gets 403 OWNER_ONLY (D-115).",
+        "parameters": [
+          {
+            "name": "tenantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "The shop, one of GET /admin/me tenants."
+            }
+          },
+          {
+            "name": "agentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrinterDiscoveryBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrinterDiscoveryResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "VALIDATION_FAILED"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "ADMIN_TOKEN_REQUIRED, ADMIN_TOKEN_INVALID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "ADMIN_TOKEN_REQUIRED",
+                        "ADMIN_TOKEN_INVALID"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "NO_ACCOUNT, OWNER_ONLY",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "NO_ACCOUNT",
+                        "OWNER_ONLY"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "TENANT_NOT_FOUND, AGENT_NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "TENANT_NOT_FOUND",
+                        "AGENT_NOT_FOUND"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "AGENT_OFFLINE, AGENT_REVOKED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "AGENT_OFFLINE",
+                        "AGENT_REVOKED"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "properties": {
+                    "code": {
+                      "const": "INTERNAL_ERROR"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "getPrinterDiscovery",
+        "tags": [
+          "admin"
+        ],
+        "summary": "The connector's last printer search and what it found. Poll every 2 s while PENDING (D-132)",
+        "security": [
+          {
+            "adminToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tenantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "The shop, one of GET /admin/me tenants."
+            }
+          },
+          {
+            "name": "agentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrinterDiscoveryResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "VALIDATION_FAILED"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "ADMIN_TOKEN_REQUIRED, ADMIN_TOKEN_INVALID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "ADMIN_TOKEN_REQUIRED",
+                        "ADMIN_TOKEN_INVALID"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "NO_ACCOUNT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "NO_ACCOUNT"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "TENANT_NOT_FOUND, AGENT_NOT_FOUND, DISCOVERY_NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "TENANT_NOT_FOUND",
+                        "AGENT_NOT_FOUND",
+                        "DISCOVERY_NOT_FOUND"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "properties": {
+                    "code": {
+                      "const": "INTERNAL_ERROR"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/tenants/{tenantId}/agents/{agentId}/revoke": {
       "post": {
         "operationId": "revokeAgent",
@@ -4516,6 +4889,10 @@
               }
             ]
           },
+          "online": {
+            "type": "boolean",
+            "description": "Seen in the last three heartbeats and not revoked: it can search for printers now (D-132). The same rule that sets its printers OFFLINE."
+          },
           "revokedAt": {
             "anyOf": [
               {
@@ -4557,6 +4934,7 @@
           "pairingExpiresAt",
           "agentVersion",
           "lastSeenAt",
+          "online",
           "revokedAt",
           "printers",
           "createdAt"
@@ -4766,7 +5144,7 @@
               },
               "acceptingOrders": {
                 "type": "boolean",
-                "description": "False when OFFLINE or ERROR: show the shop and a notice, but do not let the customer pay."
+                "description": "False when OFFLINE or ERROR, or not linked to a device yet (D-131): show the shop and a notice, but do not let the customer pay."
               }
             },
             "required": [
@@ -4899,6 +5277,114 @@
           "status"
         ],
         "additionalProperties": false
+      },
+      "DiscoveredPrinter": {
+        "type": "object",
+        "properties": {
+          "uri": {
+            "type": "string",
+            "description": "Send it as ippUri to link this device (PATCH …/printers/:id)."
+          },
+          "deviceUuid": {
+            "description": "Send it with uri as deviceUuid. Null: the device reports none; link it by uri alone.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "Reported by the device: untrusted text, show it as plain text."
+          },
+          "makeAndModel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "host": {
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/DiscoveredPrinterState"
+          },
+          "acceptsPdf": {
+            "description": "false: the device does not take PDF, so it cannot print Self Print orders. Null: unknown.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "color": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "duplex": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "linkedPrinter": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "$ref": "#/components/schemas/Uuid"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The printer of this shop already linked to this device: by deviceUuid, or else by uri on the same connector. Null: free to link."
+          }
+        },
+        "required": [
+          "uri",
+          "deviceUuid",
+          "name",
+          "makeAndModel",
+          "host",
+          "state",
+          "acceptsPdf",
+          "color",
+          "duplex",
+          "linkedPrinter"
+        ],
+        "additionalProperties": false,
+        "description": "A printer the connector found on its LAN (PROTOCOL.md §8)."
+      },
+      "DiscoveredPrinterState": {
+        "type": "string",
+        "enum": [
+          "IDLE",
+          "PROCESSING",
+          "STOPPED",
+          "UNKNOWN"
+        ],
+        "description": "IPP printer-state as the printer reported it during the search."
+      },
+      "DiscoveryStatus": {
+        "type": "string",
+        "enum": [
+          "PENDING",
+          "DONE",
+          "EXPIRED"
+        ],
+        "description": "PENDING: ask again in 2 s. DONE: the connector answered. EXPIRED: no answer within 60 s."
       },
       "DocumentRejectReason": {
         "type": "string",
@@ -5567,10 +6053,31 @@
             ]
           },
           "ippUri": {
-            "type": "string",
-            "maxLength": 500,
-            "pattern": "^ipps?:\\/\\/\\S+$",
-            "description": "Address inside the shop's LAN, as the connector uses it (PROTOCOL.md, PrinterConfig)."
+            "default": null,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "pattern": "^ipps?:\\/\\/\\S+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Address inside the shop's LAN, as the connector uses it: the `uri` of a discovered printer, or typed by hand. null: not linked (D-131)."
+          },
+          "deviceUuid": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `deviceUuid` of a discovered printer, sent with its `uri` as ippUri. A new ippUri without it clears it (D-134)."
           },
           "enabled": {
             "default": true,
@@ -5593,11 +6100,105 @@
         "required": [
           "locationId",
           "name",
-          "vendor",
-          "ippUri"
+          "vendor"
         ],
         "additionalProperties": false,
-        "description": "A new printer starts OFFLINE until its connector reports it (D-117)."
+        "description": "Without agentId and ippUri the printer exists but is not linked, and takes no orders until it is (D-131). It starts OFFLINE until its connector reports it (D-117)."
+      },
+      "PrinterDiscoveryBody": {
+        "type": "object",
+        "properties": {
+          "probe": {
+            "default": [],
+            "description": "Addresses to check besides what the connector finds by itself over mDNS. Optional; at most 10.",
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "pattern": "^(?:ipps?:\\/\\/\\S+|(?:\\[[0-9A-Fa-f:.]+\\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)(?::\\d{1,5})?)$"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "PrinterDiscoveryResponse": {
+        "type": "object",
+        "properties": {
+          "discoveryId": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "agentId": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/DiscoveryStatus"
+          },
+          "probe": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The addresses typed for this search."
+          },
+          "requestedAt": {
+            "$ref": "#/components/schemas/IsoDateTime"
+          },
+          "deliveredAt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IsoDateTime"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the request left for the connector. Null: not delivered yet."
+          },
+          "discoveredAt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IsoDateTime"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expiresAt": {
+            "description": "A PENDING search becomes EXPIRED at this time.",
+            "$ref": "#/components/schemas/IsoDateTime"
+          },
+          "printers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiscoveredPrinter"
+            },
+            "description": "Empty until DONE."
+          },
+          "unreachable": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Typed addresses that did not answer as a printer."
+          }
+        },
+        "required": [
+          "discoveryId",
+          "agentId",
+          "status",
+          "probe",
+          "requestedAt",
+          "deliveredAt",
+          "discoveredAt",
+          "expiresAt",
+          "printers",
+          "unreachable"
+        ],
+        "additionalProperties": false,
+        "description": "A connector's last printer search. Only the last one is kept (D-131)."
       },
       "PrinterListResponse": {
         "type": "array",
@@ -5647,10 +6248,29 @@
             ]
           },
           "ippUri": {
-            "type": "string",
-            "maxLength": 500,
-            "pattern": "^ipps?:\\/\\/\\S+$",
-            "description": "Address inside the shop's LAN, as the connector uses it (PROTOCOL.md, PrinterConfig)."
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "pattern": "^ipps?:\\/\\/\\S+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Address inside the shop's LAN, as the connector uses it: the `uri` of a discovered printer, or typed by hand. null: not linked (D-131)."
+          },
+          "deviceUuid": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `deviceUuid` of a discovered printer, sent with its `uri` as ippUri. A new ippUri without it clears it (D-134)."
           },
           "enabled": {
             "type": "boolean",
@@ -5667,7 +6287,8 @@
             "maximum": 100
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "description": "Link a discovered printer: { agentId, ippUri: uri, deviceUuid }. Unlink: { ippUri: null }, which clears deviceUuid too (D-134)."
       },
       "PrinterQrResponse": {
         "type": "object",
@@ -5716,13 +6337,28 @@
             ]
           },
           "ippUri": {
-            "type": "string"
+            "description": "Address of the linked device. Null: not linked yet (D-131).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deviceUuid": {
+            "description": "IPP printer-uuid of the linked device, lowercase. Null: no device check (D-130).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "linked": {
+            "type": "boolean",
+            "description": "Has a connector and an address: the only state in which it takes orders (D-131). False: show it as not linked."
           },
           "enabled": {
             "type": "boolean"
           },
           "status": {
-            "description": "Reported by the connector (D-092), never set by the admin.",
+            "description": "Reported by the connector (D-092), never set by the admin. OFFLINE while not linked.",
             "$ref": "#/components/schemas/PrinterStatus"
           },
           "statusReasons": {
@@ -5838,6 +6474,8 @@
           "vendor",
           "model",
           "ippUri",
+          "deviceUuid",
+          "linked",
           "enabled",
           "status",
           "statusReasons",

@@ -2,11 +2,26 @@ import { Inject, Injectable } from '@nestjs/common';
 import { newId } from '@selfprint/db';
 import { canTransitionOrder } from '@selfprint/domain';
 import { CLOCK, type Clock } from '../../../infrastructure/clock/clock.module.js';
-import { AGENT_NOTIFIER, PRINT_JOB_REPOSITORY, type AgentNotifier, type PrintJobRepository, type QueuePlan } from './print-job.repository.port.js';
+import {
+  AGENT_NOTIFIER,
+  PRINT_JOB_REPOSITORY,
+  type AgentNotifier,
+  type DispatchContext,
+  type PrintJobRepository,
+  type QueuePlan,
+} from './print-job.repository.port.js';
 
 export type DispatchRefusal = 'ORDER_NOT_FOUND' | 'INVALID_ORDER_STATE' | 'QUOTE_EXPIRED' | 'PRINTER_NOT_ACCEPTING_ORDERS';
 
 export type DispatchPlanResult = { readonly ok: true; readonly plan: QueuePlan } | { readonly ok: false; readonly reason: DispatchRefusal };
+
+/**
+ * The connector that can print on this printer now, or null: it must be enabled and linked, that is, have a connector
+ * and a device address (D-131). An unlinked printer is not in its connector's config.sync, so a job would be refused.
+ */
+function printableBy(printer: DispatchContext['printer']): string | null {
+  return printer.enabled && printer.ippUri !== null ? printer.agentId : null;
+}
 
 /**
  * Step 15 of docs/flujo.md: a paid order goes to its printer (D-093).
@@ -32,8 +47,8 @@ export class DispatchPrintJob {
       return { ok: false, reason: 'INVALID_ORDER_STATE' };
     }
     if (!ctx.quoteExpiresAt || ctx.quoteExpiresAt <= this.clock.now()) return { ok: false, reason: 'QUOTE_EXPIRED' };
-    const agentId = ctx.printer.agentId;
-    if (!agentId || !ctx.printer.enabled) return { ok: false, reason: 'PRINTER_NOT_ACCEPTING_ORDERS' };
+    const agentId = printableBy(ctx.printer);
+    if (!agentId) return { ok: false, reason: 'PRINTER_NOT_ACCEPTING_ORDERS' };
 
     return {
       ok: true,
@@ -62,8 +77,8 @@ export class DispatchPrintJob {
     if (ctx.status !== 'NEEDS_ATTENTION' || !canTransitionOrder(ctx.status, 'QUEUED') || ctx.impressions === null) {
       return { ok: false, reason: 'INVALID_ORDER_STATE' };
     }
-    const agentId = ctx.printer.agentId;
-    if (!agentId || !ctx.printer.enabled) return { ok: false, reason: 'PRINTER_NOT_ACCEPTING_ORDERS' };
+    const agentId = printableBy(ctx.printer);
+    if (!agentId) return { ok: false, reason: 'PRINTER_NOT_ACCEPTING_ORDERS' };
     return {
       ok: true,
       plan: {

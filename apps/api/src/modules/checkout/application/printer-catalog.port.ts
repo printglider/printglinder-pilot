@@ -6,6 +6,8 @@ export interface CheckoutPrinterRecord {
   readonly name: string;
   readonly enabled: boolean;
   readonly status: PrinterStatus;
+  /** It has a connector and an IPP address: something can actually print it (D-134). */
+  readonly linked: boolean;
   readonly qrVersion: number;
   readonly minimumOrderCents: number;
   readonly maxPages: number;

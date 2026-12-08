@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { LocationCreateBody, LocationPatchBody, PriceListBody, PrinterCreateBody, ShopPatchBody } from './admin.ts';
+import {
+  LocationCreateBody,
+  LocationPatchBody,
+  PriceListBody,
+  PrinterCreateBody,
+  PrinterDiscoveryBody,
+  PrinterPatchBody,
+  ShopPatchBody,
+} from './admin.ts';
 import type { OrderResponse } from './checkout.ts';
 import { contractProblems, errorCodes, routes, unroutedProblems, type ErrorCodeOf, type RouteDefinition, type SuccessOf } from './routes.ts';
 
@@ -118,6 +126,34 @@ describe('request bodies (moved from the API, D-121)', () => {
     expect(location.timezone).toBe('America/New_York');
     const printer = PrinterCreateBody.parse({ locationId: ORDER_ID, name: 'Front', vendor: 'KYOCERA', ippUri: 'ipp://10.0.0.5/ipp/print' });
     expect(printer).toMatchObject({ agentId: null, model: null, enabled: true });
+  });
+
+  it('a printer can be created without a device, and linked later (D-131, D-134)', () => {
+    const unlinked = PrinterCreateBody.parse({ locationId: ORDER_ID, name: 'Printer 1', vendor: 'OTHER' });
+    expect(unlinked).toMatchObject({ agentId: null, ippUri: null, deviceUuid: null });
+    const device = '4509a320-00a0-008f-00b6-002507510eca';
+    expect(PrinterPatchBody.safeParse({ agentId: ORDER_ID, ippUri: 'ipp://10.0.0.5/ipp/print', deviceUuid: device }).success).toBe(true);
+    expect(PrinterPatchBody.safeParse({ ippUri: null }).success).toBe(true);
+    expect(PrinterPatchBody.safeParse({ deviceUuid: null }).success).toBe(true);
+  });
+
+  it('a device uuid travels with the address it was found at', () => {
+    const device = '4509a320-00a0-008f-00b6-002507510eca';
+    expect(PrinterPatchBody.safeParse({ deviceUuid: device }).success).toBe(false);
+    expect(PrinterPatchBody.safeParse({ ippUri: null, deviceUuid: device }).success).toBe(false);
+    expect(PrinterCreateBody.safeParse({ locationId: ORDER_ID, name: 'P', vendor: 'OTHER', deviceUuid: device }).success).toBe(false);
+    expect(PrinterPatchBody.safeParse({ ippUri: 'ipp://10.0.0.5/ipp/print', deviceUuid: `urn:uuid:${device}` }).success).toBe(false);
+  });
+
+  it('a discovery may name addresses to probe, and nothing else', () => {
+    expect(PrinterDiscoveryBody.parse({})).toEqual({ probe: [] });
+    const ok = ['192.168.1.80', ' printer.local ', 'printer-2.shop.lan:631', '[fe80::1]:631', 'ipp://192.168.1.80/ipp/print', 'ipps://kyocera.local:443/ipp'];
+    expect(PrinterDiscoveryBody.parse({ probe: ok }).probe[1]).toBe('printer.local');
+    for (const bad of ['', 'http://192.168.1.80', '192.168.1.80/admin', 'printer; rm -rf /', '-printer', 'ipp://']) {
+      expect(PrinterDiscoveryBody.safeParse({ probe: [bad] }).success, bad).toBe(false);
+    }
+    expect(PrinterDiscoveryBody.safeParse({ probe: Array.from({ length: 11 }, (_, i) => `10.0.0.${i}`) }).success).toBe(false);
+    expect(PrinterDiscoveryBody.safeParse({ probe: [], timeout: 5 }).success).toBe(false);
   });
 
   it('use the bounds of @selfprint/domain (D-120)', () => {

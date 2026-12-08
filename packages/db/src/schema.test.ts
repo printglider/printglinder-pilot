@@ -85,4 +85,24 @@ describe('row level security (real Postgres via PGlite)', () => {
   it('order history cannot be rewritten', async () => {
     await expect(db.exec(`UPDATE order_events SET actor = 'x'`)).rejects.toThrow(/append-only/);
   });
+
+  it('a device is linked to one printer per shop; unlinked printers are many (D-131)', async () => {
+    const printer = (id: string, tenant: string, location: string, ippUri: string | null, deviceUuid: string | null) =>
+      db.query(
+        `INSERT INTO printers (id, tenant_id, location_id, name, vendor, ipp_uri, device_uuid, updated_at)
+         VALUES ($1, $2, $3, 'P', 'OTHER', $4, $5, now())`,
+        [id, tenant, location, ippUri, deviceUuid],
+      );
+    const device = '4509A320-00A0-008F-00B6-002507510ECA';
+    await printer('01900000-0000-7000-8000-0000000000c1', tenantA, '01900000-0000-7000-8000-0000000000a1', null, null);
+    await printer('01900000-0000-7000-8000-0000000000c2', tenantA, '01900000-0000-7000-8000-0000000000a1', null, null);
+    await printer('01900000-0000-7000-8000-0000000000c3', tenantA, '01900000-0000-7000-8000-0000000000a1', 'ipp://10.0.0.5/ipp/print', device);
+    // The same device in another shop is not this shop's business.
+    await printer('01900000-0000-7000-8000-0000000000c4', tenantB, '01900000-0000-7000-8000-0000000000b1', 'ipp://10.0.0.5/ipp/print', device);
+    await expect(
+      printer('01900000-0000-7000-8000-0000000000c5', tenantA, '01900000-0000-7000-8000-0000000000a1', 'ipp://10.0.0.9/ipp/print', device.toLowerCase()),
+    ).rejects.toThrow(/printers_tenant_id_device_uuid_key/);
+    const stored = await db.query<{ device_uuid: string }>(`SELECT device_uuid FROM printers WHERE id = '01900000-0000-7000-8000-0000000000c3'`);
+    expect(stored.rows[0]?.device_uuid).toBe(device.toLowerCase());
+  });
 });

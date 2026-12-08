@@ -5,6 +5,7 @@ import { HttpAdapterHost } from '@nestjs/core';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { ENV, type Env } from '../../../config/env.js';
 import { CLOCK, type Clock } from '../../../infrastructure/clock/clock.module.js';
+import { onlineSince } from '../application/agent-liveness.js';
 import { hashAgentSecret } from '../application/agent-secrets.js';
 import { AgentSession, CLOSE } from '../application/agent-session.js';
 import { AGENT_REPOSITORY, type AgentRepository } from '../application/agent.repository.port.js';
@@ -18,8 +19,6 @@ import {
 import { RecordJobEvent } from '../application/record-job-event.use-case.js';
 
 export const AGENT_WS_PATH = '/agent/v1';
-/** Heartbeats missed in a row before an agent's printers go OFFLINE (PROTOCOL.md §3). */
-export const MISSED_HEARTBEATS = 3;
 const MAX_FRAME_BYTES = 64 * 1024;
 
 /**
@@ -27,8 +26,9 @@ const MAX_FRAME_BYTES = 64 * 1024;
  * - Authenticates on the HTTP upgrade with `Authorization: Bearer <agentKey>`: a bad key never gets a socket.
  * - One session per agent; a second connection with the same key replaces the first.
  * - Every AGENT_ACK_TIMEOUT_SECONDS: close agents whose key was revoked or replaced, send config.sync to agents
- *   whose printers changed, resend unacked messages and look for queued jobs (another API instance may have
- *   decided any of it, D-117, D-118). Every AGENT_HEARTBEAT_SECONDS: printers of silent agents go OFFLINE.
+ *   whose printers changed, resend unacked messages, look for queued jobs and deliver a printer discovery the admin
+ *   asked for (another API instance may have decided any of it, D-117, D-118, D-133).
+ *   Every AGENT_HEARTBEAT_SECONDS: printers of silent agents go OFFLINE.
  */
 @Injectable()
 export class WsAgentGateway implements AgentNotifier, OnApplicationBootstrap, OnApplicationShutdown {
@@ -81,6 +81,11 @@ export class WsAgentGateway implements AgentNotifier, OnApplicationBootstrap, On
     void this.sessions.get(agentId)?.session.syncConfig();
   }
 
+  /** AgentNotifier: the admin asked this agent which printers it sees (D-133). */
+  discoveryRequested(agentId: string): void {
+    void this.sessions.get(agentId)?.session.deliverDiscovery();
+  }
+
   /** AgentNotifier: the admin revoked this agent or gave it a new pairing code (D-118). */
   credentialsRevoked(agentId: string): void {
     this.disconnectRevoked(agentId);
@@ -100,6 +105,7 @@ export class WsAgentGateway implements AgentNotifier, OnApplicationBootstrap, On
           session.resendOverdue();
           await session.syncConfig(state.configVersion);
           await session.deliverPending();
+          await session.deliverDiscovery(state.discoveryId);
         } catch (error) {
           // One agent's failure must not stop the others; the next tick tries again.
           this.log.error(`tick failed for agent ${agentId}: ${error instanceof Error ? error.message : String(error)}`);
@@ -111,7 +117,7 @@ export class WsAgentGateway implements AgentNotifier, OnApplicationBootstrap, On
   /** Printers of agents with no heartbeat for MISSED_HEARTBEATS intervals go OFFLINE (D-092). */
   async sweepOffline(): Promise<number> {
     const now = this.clock.now();
-    const cutoff = new Date(now.getTime() - MISSED_HEARTBEATS * this.env.AGENT_HEARTBEAT_SECONDS * 1000);
+    const cutoff = onlineSince(now, this.env.AGENT_HEARTBEAT_SECONDS);
     try {
       const changed = await this.agents.markSilentAgentsOffline(cutoff, now);
       if (changed > 0) this.log.warn(`${changed} printer(s) marked OFFLINE: no heartbeat from their agent`);

@@ -338,7 +338,8 @@
                 "DOWNLOAD_FAILED",
                 "CHECKSUM_MISMATCH",
                 "DOCUMENT_EXPIRED",
-                "CANCELLED"
+                "CANCELLED",
+                "DEVICE_MISMATCH"
               ]
             },
             "detail": {
@@ -572,6 +573,147 @@
             "outcome",
             "impressionsCompleted",
             "errorCode"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "v",
+        "id",
+        "type",
+        "sentAt",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "type": {
+          "type": "string",
+          "const": "printers.discovered"
+        },
+        "sentAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "discoveryId": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "printers": {
+              "maxItems": 32,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "uri": {
+                    "type": "string",
+                    "maxLength": 255,
+                    "pattern": "^ipps?:\\/\\/\\S+$"
+                  },
+                  "deviceUuid": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 127
+                  },
+                  "makeAndModel": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 127
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "host": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 253
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "IDLE",
+                      "PROCESSING",
+                      "STOPPED",
+                      "UNKNOWN"
+                    ]
+                  },
+                  "acceptsPdf": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "color": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "duplex": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "uri",
+                  "deviceUuid",
+                  "name",
+                  "makeAndModel",
+                  "host",
+                  "state",
+                  "acceptsPdf",
+                  "color",
+                  "duplex"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "unreachable": {
+              "maxItems": 10,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255
+              }
+            }
+          },
+          "required": [
+            "discoveryId",
+            "printers",
+            "unreachable"
           ],
           "additionalProperties": false
         }

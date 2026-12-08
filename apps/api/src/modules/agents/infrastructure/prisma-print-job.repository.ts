@@ -28,7 +28,7 @@ export class PrismaPrintJobRepository implements PrintJobRepository {
           version: true,
           quoteExpiresAt: true,
           impressions: true,
-          printer: { select: { id: true, agentId: true, enabled: true } },
+          printer: { select: { id: true, agentId: true, ippUri: true, enabled: true } },
           _count: { select: { jobs: true } },
         },
       });

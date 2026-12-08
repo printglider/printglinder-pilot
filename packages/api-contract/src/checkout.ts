@@ -14,7 +14,9 @@ export const CheckoutPrinterResponse = z
       id: Uuid,
       name: z.string(),
       status: PrinterStatus,
-      acceptingOrders: z.boolean().describe('False when OFFLINE or ERROR: show the shop and a notice, but do not let the customer pay.'),
+      acceptingOrders: z
+        .boolean()
+        .describe('False when OFFLINE or ERROR, or not linked to a device yet (D-131): show the shop and a notice, but do not let the customer pay.'),
     }),
     shop: z.strictObject({ name: z.string(), location: z.string(), city: z.string() }),
     pricing: z.strictObject({

@@ -1,4 +1,5 @@
 import * as contract from '@selfprint/api-contract';
+import { z } from 'zod';
 
 /**
  * Request bodies of the shop setup (block 6b). The rules live in @selfprint/api-contract (D-121), where the admin
@@ -22,3 +23,5 @@ export const PrinterPatchBody = contract.PrinterPatchBody.transform(compact);
 export const PriceListBody = contract.PriceListBody;
 export const AgentCreateBody = contract.AgentCreateBody;
 export const ResolutionBody = contract.ResolutionBody;
+/** The body is optional: a POST with none starts a search without probes (D-132). */
+export const PrinterDiscoveryBody = z.preprocess((value) => value ?? {}, contract.PrinterDiscoveryBody);

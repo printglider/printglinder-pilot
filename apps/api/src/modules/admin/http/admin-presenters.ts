@@ -5,6 +5,7 @@ import type {
   AttentionResponse,
   LocationResponse,
   PairingCodeResponse,
+  PrinterDiscoveryResponse,
   PrinterQrResponse,
   PrinterResponse,
   RevokeAgentResponse,
@@ -13,6 +14,7 @@ import type {
 import type { AttentionItem, AttentionSummary } from '../../sweeps/application/attention-report.use-case.js';
 import type { AdminRole } from '../application/admin-identity.port.js';
 import type { AdminOrderDetail, AdminUser } from '../application/admin.repository.port.js';
+import type { DiscoveryView } from '../application/discover-printers.use-case.js';
 import type { AdminAgent, IssuedPairingCode, RevokeResult } from '../application/manage-agents.use-case.js';
 import type { PrinterQr } from '../application/printer-qr.use-case.js';
 import type { ShopLocation, ShopPrinter, ShopProfile } from '../application/shop-setup.repository.port.js';
@@ -95,6 +97,8 @@ export function presentPrinter(p: ShopPrinter): PrinterResponse {
     vendor: p.vendor,
     model: p.model,
     ippUri: p.ippUri,
+    deviceUuid: p.deviceUuid,
+    linked: p.agent !== null && p.ippUri !== null,
     enabled: p.enabled,
     status: p.status,
     statusReasons: [...p.statusReasons],
@@ -125,8 +129,35 @@ export function presentAgent(a: AdminAgent): AgentResponse {
     agentVersion: a.agentVersion,
     lastSeenAt: isoOrNull(a.lastSeenAt),
     revokedAt: isoOrNull(a.revokedAt),
+    online: a.online,
     printers: a.printers.map(ref),
     createdAt: iso(a.createdAt),
+  };
+}
+
+export function presentDiscovery(d: DiscoveryView): PrinterDiscoveryResponse {
+  return {
+    discoveryId: d.discoveryId,
+    agentId: d.agentId,
+    status: d.status,
+    probe: [...d.probe],
+    requestedAt: iso(d.requestedAt),
+    deliveredAt: isoOrNull(d.deliveredAt),
+    discoveredAt: isoOrNull(d.discoveredAt),
+    expiresAt: iso(d.expiresAt),
+    printers: d.printers.map((p) => ({
+      uri: p.uri,
+      deviceUuid: p.deviceUuid,
+      name: p.name,
+      makeAndModel: p.makeAndModel,
+      host: p.host,
+      state: p.state,
+      acceptsPdf: p.acceptsPdf,
+      color: p.color,
+      duplex: p.duplex,
+      linkedPrinter: p.linkedPrinter && ref(p.linkedPrinter),
+    })),
+    unreachable: [...d.unreachable],
   };
 }
 

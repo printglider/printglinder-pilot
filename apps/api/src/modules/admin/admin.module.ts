@@ -4,6 +4,7 @@ import { AgentsModule } from '../agents/agents.module.js';
 import { SweepsModule } from '../sweeps/sweeps.module.js';
 import { ADMIN_IDENTITY, type AdminIdentityVerifier } from './application/admin-identity.port.js';
 import { ADMIN_REPOSITORY } from './application/admin.repository.port.js';
+import { DiscoverPrinters } from './application/discover-printers.use-case.js';
 import { ManageAgents } from './application/manage-agents.use-case.js';
 import { ManagePrinters } from './application/manage-printers.use-case.js';
 import { PrinterQrCodes } from './application/printer-qr.use-case.js';
@@ -22,6 +23,7 @@ import { PrismaShopSetupRepository } from './infrastructure/prisma-shop-setup.re
  * API of the shop's admin (block 6). Decisions: docs/decisiones/admin.md.
  * 6a (D-111 to D-114): login behind a port, access per shop, attention summary, order detail and resolution.
  * 6b (D-115 to D-120): roles, the shop and its locations, printers, prices, QR and connectors.
+ * 8 (D-129 to D-134): searching for printers through a connector, and linking one to a printer of the shop.
  */
 @Module({
   // AgentsModule: DispatchPrintJob (reprint), RecordJobEvent and the gateway's notifier (connectors).
@@ -32,6 +34,7 @@ import { PrismaShopSetupRepository } from './infrastructure/prisma-shop-setup.re
     ResolveOrder,
     ManagePrinters,
     ManageAgents,
+    DiscoverPrinters,
     PrinterQrCodes,
     AdminAuthGuard,
     { provide: ADMIN_REPOSITORY, useClass: PrismaAdminRepository },

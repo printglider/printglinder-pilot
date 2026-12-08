@@ -15,6 +15,9 @@ Source of truth: `src/messages.ts` (Zod). The JSON Schema files in `json-schema/
    The cloud sends `config.sync` again whenever the shop changes one of this connector's printers in the admin (D-117).
    Each one carries the **full** printer list and a higher `configVersion`: apply it whole, and ignore a `config.sync`
    whose `configVersion` is lower than the one already applied.
+   The list only has the printers **linked to a device**, that is, with an `ippUri`. A printer the shop created in the
+   admin but has not linked yet is not in it: for the connector it does not exist (D-131). A printer may carry
+   `deviceUuid`: see §5, rule 9.
 4. Reconnection uses exponential backoff with jitter: 1 s, 2 s, 4 s… up to a 60 s cap.
 5. Close codes sent by the cloud:
 
@@ -79,6 +82,12 @@ sequenceDiagram
    - jobs the agent knows about wait for their final event;
    - a job the agent had **accepted** but no longer lists is never resent (it may have printed): the cloud marks it `UNKNOWN` and a person decides. So the SQLite store must survive restarts.
 8. Local files are deleted when the job reaches a final state, and never kept longer than 24 h.
+9. **Device check** (D-130). When the printer's `PrinterConfig` has `deviceUuid`, before `SUBMITTED` the connector asks
+   `ippUri` for `printer-uuid` (Get-Printer-Attributes) and compares it with `deviceUuid`, ignoring case and the
+   `urn:uuid:` prefix. If it differs, or the printer reports none, the job is `job.rejected(DEVICE_MISMATCH)`: the address
+   now belongs to another printer (for example, DHCP gave the IP to another device), and printing there would hand a
+   customer's document to the wrong machine. Without `deviceUuid` there is no check. The connector may cache the answer
+   for a few minutes per printer.
 
 ## 6. Agent event → order state
 
@@ -90,7 +99,7 @@ The rule is implemented in `@selfprint/domain` → `decideJobEvent`. Duplicated 
 | `job.progress` | `PRINTING` | — |
 | `job.completed`, impressions = expected or null | `COMPLETED` | capture |
 | `job.completed`, impressions < expected | `PARTIAL` | manual review |
-| `job.rejected` | `NEEDS_ATTENTION` | manual review (*) |
+| `job.rejected` (any reason, `DEVICE_MISMATCH` included) | `NEEDS_ATTENTION` | manual review (*) |
 | `job.failed` (any outcome) | `NEEDS_ATTENTION` | manual review |
 
 (*) A rejection guarantees nothing was printed, so it could be cancelled and voided automatically. That is pending a business decision (see `docs/decisiones/domain.md`).
@@ -104,7 +113,75 @@ With the backend running (`docker compose up -d --build --wait`, see the repo RE
 3. To get a job: create an order from the QR in the same logs, upload a file, choose options, then pay with the fake provider: `POST /orders/:id/payment` with the order token, an `Idempotency-Key` header and `{"sourceToken": "fake-ok"}`. The order goes `QUEUED` and the connector receives `job.dispatch`. The download URL points to `http://localhost:9000` (local S3).
 4. `GET /orders/:id` shows how the order reacts to each event the connector sends.
 
-## 8. Known limits
+## 8. Printer discovery (D-129)
+
+The shop creates printers in the admin first ("Printer 1", "Printer 2"…), without an address. Then, from the admin,
+it asks its connector which printers it can see on the LAN and links each one to a printer of the admin.
+The connector only searches and reports; linking is done in the cloud, and arrives as a normal `config.sync`.
+
+```mermaid
+sequenceDiagram
+  participant Ad as Admin (browser)
+  participant C as Cloud (API)
+  participant A as Edge Connector
+  participant P as Printers (LAN)
+  Ad->>C: POST …/agents/:agentId/discovery { probe }
+  C-->>Ad: 202 { discoveryId, status: PENDING }
+  C->>A: printers.discover(discoveryId, probe)
+  A-->>C: ack
+  A->>P: DNS-SD browse _ipp._tcp, _ipps._tcp
+  A->>P: Get-Printer-Attributes (each one found + each probe)
+  A-->>C: printers.discovered(discoveryId, printers, unreachable)
+  C-->>A: ack
+  Ad->>C: GET …/agents/:agentId/discovery (every 2 s while PENDING)
+  C-->>Ad: { status: DONE, printers }
+  Ad->>C: PATCH …/printers/:id { agentId, ippUri, deviceUuid }
+  C->>A: config.sync (now with that printer)
+```
+
+What the connector does on `printers.discover`:
+
+1. **Browse DNS-SD** for `_ipp._tcp` and `_ipps._tcp` on every LAN interface for a few seconds, and resolve each
+   instance (SRV for host and port, TXT `rp` for the resource path, TXT `UUID` when present).
+2. **Probe each `probe` entry**, for networks where mDNS is blocked. Each one is an IP address, a host name (optionally
+   with `:port`) or an `ipp://`/`ipps://` URI, typed by the shop and **untrusted**:
+   - a URI is used as it is; an address or host name is tried as `ipp://<host>:631/ipp/print`, then `ipp://<host>:631/ipp`;
+   - only IPP requests, no redirects, about 3 s per address;
+   - only **private addresses** (RFC 1918, 169.254.0.0/16, fc00::/7, fe80::/10, and `.local` names): resolve first,
+     and treat anything else as unreachable. The connector must not become a scanner of the internet;
+   - an entry that does not answer as an IPP printer goes to `unreachable`, exactly as it was received.
+3. **Ask each printer** for `printer-uuid`, `printer-name`, `printer-info`, `printer-make-and-model`, `printer-state`,
+   `document-format-supported`, `color-supported` and `sides-supported`, and fill `DiscoveredPrinter`:
+
+   | Field | From |
+   |---|---|
+   | `uri` | The address the connector would print to |
+   | `deviceUuid` | `printer-uuid` without `urn:uuid:` (or TXT `UUID`); null if none |
+   | `name` | `printer-info`, else `printer-name`, else the DNS-SD instance name |
+   | `makeAndModel` | `printer-make-and-model`, or null |
+   | `host` | The host of `uri` |
+   | `state` | `printer-state`: 3 `IDLE`, 4 `PROCESSING`, 5 `STOPPED`; `UNKNOWN` if it did not answer |
+   | `acceptsPdf` | `document-format-supported` contains `application/pdf`; null if unknown |
+   | `color` | `color-supported`; null if unknown |
+   | `duplex` | `sides-supported` has a `two-sided-*` value; null if unknown |
+
+   One entry per device: the same `deviceUuid` seen as `ipp` and `ipps`, or on two interfaces, is reported once.
+4. **Clean the text**: every string comes from the LAN. Strip control characters and cut to the limits of the schema
+   (`name` and `makeAndModel` 127 characters, `uri` 255, `host` 253). A message that breaks the schema is dropped by the
+   cloud without an ack.
+5. **Answer within 30 s** (`PRINTER_DISCOVERY.answerWithinSec`) with `printers.discovered`, even with partial results.
+   At most 32 printers (`maxPrinters`); with more, the probed ones go first. The cloud marks the search `EXPIRED` 60 s
+   after the shop asked, and ignores an answer that arrives later.
+
+Both messages are reliable (§3). If the same `discoveryId` arrives again (a resend, or after a reconnect), it is the same
+search: do not start a second one; if it already finished, send the same result again. The cloud keeps the first answer
+for each `discoveryId`, and only the last search of each connector.
+
+Linking (in the cloud, not the connector): the admin sends the chosen `uri` and `deviceUuid` with
+`PATCH …/printers/:id`, and the connector receives the printer in its next `config.sync`, with `deviceUuid`. From then
+on rule 9 of §5 applies.
+
+## 9. Known limits
 
 - `impressionsCompleted` depends on the printer's firmware. Some models do not report it, or report it only once the job finishes. Null means "unknown", never 0.
 - When a printer has Job Accounting (Kyocera) or Account Track (Konica Minolta) enabled, it may hold jobs that have no account code. That would surface as a `job.failed` with an IPP `errorCode`. It has to be checked with the pilot store.

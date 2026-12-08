@@ -26,7 +26,7 @@ SaaS de autoservicio de impresión. Piloto en Florida (USA); MVP a mediados de f
 ## 2. Antes de escribir código: lee esto
 
 - **`docs/flujo.md`** describe el flujo completo de un pedido: quién habla con quién, en qué sentido, y qué está hecho y qué no.
-- **`docs/decisiones/`** es la memoria técnica del proyecto. Cada decisión (D-001…D-128+) explica qué, dónde, por qué y **qué tocar si cambia el requisito**.
+- **`docs/decisiones/`** es la memoria técnica del proyecto. Cada decisión (D-001…D-134+) explica qué, dónde, por qué y **qué tocar si cambia el requisito**.
   - Antes de cambiar algo, busca su decisión: `grep -rn "D-0" docs/decisiones` o busca por nombre de archivo.
   - Empieza por `README.md`, que tiene el índice, y luego el archivo del área que vas a tocar.
 - **`packages/edge-protocol/PROTOCOL.md`** describe cómo hablan la API y el conector de la tienda.
@@ -178,14 +178,25 @@ Para el admin (`docs/decisiones/admin.md`), con `Authorization: Bearer fake-admi
 | `GET …` · `PATCH …` (O) | La tienda; solo se cambian `name` y `notificationEmail` (D-116) |
 | `GET …/locations` · `POST …/locations` (O) · `PATCH …/locations/:id` (O) | Ubicaciones (D-116) |
 | `GET …/printers` · `GET …/printers/:id` | Impresoras con estado, conector y precios |
-| `POST …/printers` (O) · `PATCH …/printers/:id` (O) | Crear y cambiar; reenvía `config.sync` al conector (D-117). Sin DELETE: `enabled: false` |
+| `POST …/printers` (O) · `PATCH …/printers/:id` (O) | Crear y cambiar; reenvía `config.sync` al conector (D-117). Sin DELETE: `enabled: false`. `ippUri` es opcional: sin ella (o sin conector) la impresora tiene `linked: false` y no acepta pedidos (D-131). Vincular es este `PATCH` (D-134) |
 | `PUT …/printers/:id/prices` (O) | `{ minimumOrderCents, prices: [{ paperSize, colorMode, perImpressionCents }] }`, la lista entera. Límites en `SHOP_SETTING_BOUNDS` de `@selfprint/domain` (D-120) |
 | `GET …/printers/:id/qr` | `{ printerId, qrVersion, token, url }`: el admin dibuja el QR con `url` (D-119) |
 | `POST …/printers/:id/qr/reissue` (O) | QR nuevo; las pegatinas anteriores dan `QR_REVOKED` (D-119) |
-| `GET …/agents` | Conectores y su `status` (`WAITING_FOR_PAIRING`, `PAIRING_EXPIRED`, `PAIRED`, `REVOKED`) |
+| `GET …/agents` | Conectores, su `status` (`WAITING_FOR_PAIRING`, `PAIRING_EXPIRED`, `PAIRED`, `REVOKED`) y `online` (D-132) |
 | `POST …/agents` (O) | `{ locationId, name }` → `{ agentId, pairingCode, expiresAt }`. El código se muestra **una vez** (D-118) |
 | `POST …/agents/:id/pairing-code` (O) | Código nuevo (cambio de PC): la instalación actual deja de valer al instante (D-118) |
 | `POST …/agents/:id/revoke` (O) | Revocación definitiva: sus impresoras quedan sin conector y sus trabajos abiertos van a `NEEDS_ATTENTION` (D-118) |
+| `POST …/agents/:id/discovery` (O) | `{ probe? }` → 202 con la búsqueda de impresoras en la LAN de ese conector. Si ya hay una en curso, devuelve esa (D-132) |
+| `GET …/agents/:id/discovery` | La última búsqueda: `status` `PENDING`, `DONE` o `EXPIRED`, con `printers[]` y `unreachable[]` (D-132) |
+
+**Buscar y vincular impresoras** (API del bloque 8; D-131, D-132, D-134). La pantalla es parte de la web del admin, que es el bloque 9. La tienda crea "Impresora 1" sin dirección (`linked: false`, no acepta pedidos) y después:
+1. En la lista de conectores, el botón "Buscar impresoras" solo se activa si `online` es `true`.
+2. `POST …/agents/:id/discovery`, con `{ probe: ["192.168.1.20"] }` opcional para redes donde no funciona la búsqueda automática (hasta 10 IP, nombres de host o URI `ipp://`). 202 con la búsqueda.
+3. `GET …/agents/:id/discovery` cada 2 s mientras `status` sea `PENDING` (tarda hasta 30 s). Con `EXPIRED`, ofrece buscar otra vez.
+4. Con `DONE`, una fila por cada elemento de `printers`: `name`, `makeAndModel`, `host`, `state`, `color` y `duplex` (pueden ser `null`). Es texto que viene de la red de la tienda: muéstralo como texto, nunca como HTML. `unreachable` lista los sondeos que no respondieron.
+5. Si `linkedPrinter` no es `null`, esa fila ya es de la impresora `linkedPrinter.name`. Si no, el botón "Vincular a…" hace `PATCH …/printers/:id` con `{ agentId, ippUri: printer.uri, deviceUuid: printer.deviceUuid }`. La impresora queda `OFFLINE` (`statusReasons: ['link-changed']`) hasta el siguiente heartbeat del conector.
+6. Desvincular: `PATCH …/printers/:id` con `{ ippUri: null }`.
+- Errores por `code`: `AGENT_OFFLINE` (el PC de la tienda está apagado o sin internet), `AGENT_REVOKED`, `DISCOVERY_NOT_FOUND` (todavía no hay búsqueda: muestra el botón), `DEVICE_ALREADY_LINKED` (esa impresora ya está vinculada a otra) y `PRINTER_HAS_OPEN_JOBS` (tiene trabajos sin terminar).
 
 Antes del primer despliegue real: `docs/antes-de-produccion.md`.
 

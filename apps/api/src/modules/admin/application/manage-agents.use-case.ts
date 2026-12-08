@@ -1,5 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { ENV, type Env } from '../../../config/env.js';
 import { CLOCK, type Clock } from '../../../infrastructure/clock/clock.module.js';
+import { agentIsOnline } from '../../agents/application/agent-liveness.js';
 import { generatePairingCode, hashAgentSecret, PAIRING_CODE_TTL_MINUTES } from '../../agents/application/agent-secrets.js';
 import { AGENT_NOTIFIER, type AgentNotifier } from '../../agents/application/print-job.repository.port.js';
 import { RecordJobEvent } from '../../agents/application/record-job-event.use-case.js';
@@ -7,7 +9,8 @@ import { adminActor, type AdminAccess } from './admin-identity.port.js';
 import { agentStatus, type AgentStatus } from './setup-rules.js';
 import { SHOP_SETUP_REPOSITORY, type ShopAgent, type ShopSetupRepository } from './shop-setup.repository.port.js';
 
-export type AdminAgent = Omit<ShopAgent, 'paired'> & { readonly status: AgentStatus };
+/** online: seen within the last three heartbeats and not revoked; only an online connector can search for printers (D-132). */
+export type AdminAgent = Omit<ShopAgent, 'paired'> & { readonly status: AgentStatus; readonly online: boolean };
 
 /** Shown once: only its hash is stored (D-091). */
 export interface IssuedPairingCode {
@@ -49,12 +52,17 @@ export class ManageAgents {
     @Inject(AGENT_NOTIFIER) private readonly notifier: AgentNotifier,
     private readonly recordJobEvent: RecordJobEvent,
     @Inject(CLOCK) private readonly clock: Clock,
+    @Inject(ENV) private readonly env: Env,
   ) {}
 
   async list(access: AdminAccess): Promise<AdminAgent[]> {
     const now = this.clock.now();
     const agents = await this.setup.listAgents(access.tenantId);
-    return agents.map(({ paired, ...a }) => ({ ...a, status: agentStatus({ ...a, paired }, now) }));
+    return agents.map(({ paired, ...a }) => ({
+      ...a,
+      status: agentStatus({ ...a, paired }, now),
+      online: agentIsOnline(a, now, this.env.AGENT_HEARTBEAT_SECONDS),
+    }));
   }
 
   async create(access: AdminAccess, input: { locationId: string; name: string }): Promise<IssueResult<'LOCATION_NOT_FOUND'>> {

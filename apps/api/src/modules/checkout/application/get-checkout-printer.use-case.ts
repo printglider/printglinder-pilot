@@ -11,7 +11,10 @@ export interface CheckoutPrinter {
   readonly shopName: string;
   readonly locationName: string;
   readonly city: string;
-  /** False when the printer is offline or in error: show it, but do not let the customer pay. */
+  /**
+   * False when the printer is offline, in error, or not linked to a device yet (D-134): show it, but do not let the
+   * customer order. A printer that is not linked never comes ONLINE either; checking both says why at a glance.
+   */
   readonly acceptingOrders: boolean;
   readonly status: CheckoutPrinterRecord['status'];
   readonly priceList: PriceList;
@@ -58,7 +61,7 @@ function toCheckoutPrinter(tenantId: string, r: CheckoutPrinterRecord): Checkout
     shopName: r.shopName,
     locationName: r.locationName,
     city: r.city,
-    acceptingOrders: r.status === 'ONLINE',
+    acceptingOrders: r.linked && r.status === 'ONLINE',
     status: r.status,
     priceList: { perImpression, minimumOrder: cents(r.minimumOrderCents) },
     limits: { maxPages: r.maxPages, maxCopies: r.maxCopies },
