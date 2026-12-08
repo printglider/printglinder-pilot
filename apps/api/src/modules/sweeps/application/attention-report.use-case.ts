@@ -31,7 +31,8 @@ export interface AttentionSummary {
 
 export interface AttentionRepository {
   /** SystemDb: counts and sample ids, read only. */
-  summarize(input: { authorizedBefore: Date; stuckBefore: Date; maxSettlementAttempts: number; sample: number }): Promise<AttentionSummary>;
+  /** Every shop, or only `tenantId` (admin, D-114). */
+  summarize(input: { tenantId?: string; authorizedBefore: Date; stuckBefore: Date; maxSettlementAttempts: number; sample: number }): Promise<AttentionSummary>;
 }
 
 export const ATTENTION_REPOSITORY = Symbol('ATTENTION_REPOSITORY');
@@ -50,18 +51,28 @@ export class AttentionReport {
   ) {}
 
   async run(): Promise<AttentionSummary> {
-    const now = this.clock.now().getTime();
-    const summary = await this.repository.summarize({
-      authorizedBefore: new Date(now - AUTHORIZATION_WARN_AFTER_MS),
-      stuckBefore: new Date(now - STUCK_AFTER_MS),
-      maxSettlementAttempts: MAX_SETTLEMENT_ATTEMPTS,
-      sample: SAMPLE_SIZE,
-    });
+    const summary = await this.summarize();
     const items = Object.entries(summary).filter(([, item]) => item.count > 0);
     if (items.length > 0) {
       const lines = items.map(([name, item]) => `${name}=${item.count} [${item.orderIds.join(', ')}]`);
       this.log.warn(`needs a person: ${lines.join('; ')}`);
     }
     return summary;
+  }
+
+  /** The same summary for one shop: what its admin shows (D-114). Nothing is logged. */
+  forTenant(tenantId: string): Promise<AttentionSummary> {
+    return this.summarize(tenantId);
+  }
+
+  private summarize(tenantId?: string): Promise<AttentionSummary> {
+    const now = this.clock.now().getTime();
+    return this.repository.summarize({
+      ...(tenantId ? { tenantId } : {}),
+      authorizedBefore: new Date(now - AUTHORIZATION_WARN_AFTER_MS),
+      stuckBefore: new Date(now - STUCK_AFTER_MS),
+      maxSettlementAttempts: MAX_SETTLEMENT_ATTEMPTS,
+      sample: SAMPLE_SIZE,
+    });
   }
 }

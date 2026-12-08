@@ -41,6 +41,36 @@ export class DispatchPrintJob {
         tenantId: input.tenantId,
         orderId: input.orderId,
         expectedVersion: ctx.version,
+        from: 'QUOTED',
+        jobId: newId(),
+        attempt: ctx.previousAttempts + 1,
+        printerId: ctx.printer.id,
+        agentId,
+        expectedImpressions: ctx.impressions,
+      },
+    };
+  }
+
+  /**
+   * Staff decided to print a NEEDS_ATTENTION order again (D-113): a new job, attempt + 1, same frozen quote.
+   * The price freeze does not apply: the customer already paid. Whether the money is still held is checked
+   * when saving (AdminRepository.reprint).
+   */
+  async planReprint(input: { tenantId: string; orderId: string }): Promise<DispatchPlanResult> {
+    const ctx = await this.jobs.loadDispatchContext(input.tenantId, input.orderId);
+    if (!ctx) return { ok: false, reason: 'ORDER_NOT_FOUND' };
+    if (ctx.status !== 'NEEDS_ATTENTION' || !canTransitionOrder(ctx.status, 'QUEUED') || ctx.impressions === null) {
+      return { ok: false, reason: 'INVALID_ORDER_STATE' };
+    }
+    const agentId = ctx.printer.agentId;
+    if (!agentId || !ctx.printer.enabled) return { ok: false, reason: 'PRINTER_NOT_ACCEPTING_ORDERS' };
+    return {
+      ok: true,
+      plan: {
+        tenantId: input.tenantId,
+        orderId: input.orderId,
+        expectedVersion: ctx.version,
+        from: 'NEEDS_ATTENTION',
         jobId: newId(),
         attempt: ctx.previousAttempts + 1,
         printerId: ctx.printer.id,

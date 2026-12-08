@@ -26,7 +26,7 @@ SaaS de autoservicio de impresión. Piloto en Florida (USA); MVP a mediados de f
 ## 2. Antes de escribir código: lee esto
 
 - **`docs/flujo.md`** describe el flujo completo de un pedido: quién habla con quién, en qué sentido, y qué está hecho y qué no.
-- **`docs/decisiones/`** es la memoria técnica del proyecto. Cada decisión (D-001…D-110+) explica qué, dónde, por qué y **qué tocar si cambia el requisito**.
+- **`docs/decisiones/`** es la memoria técnica del proyecto. Cada decisión (D-001…D-114+) explica qué, dónde, por qué y **qué tocar si cambia el requisito**.
   - Antes de cambiar algo, busca su decisión: `grep -rn "D-0" docs/decisiones` o busca por nombre de archivo.
   - Empieza por `README.md`, que tiene el índice, y luego el archivo del área que vas a tocar.
 - **`packages/edge-protocol/PROTOCOL.md`** describe cómo hablan la API y el conector de la tienda.
@@ -36,7 +36,7 @@ SaaS de autoservicio de impresión. Piloto en Florida (USA); MVP a mediados de f
 
 ```
 apps/
-  api/              NestJS 12. Módulos en src/modules/<nombre>/{application,infrastructure,http}; agents = gateway del conector; payments = pagos; sweeps = barridos periódicos
+  api/              NestJS 12. Módulos en src/modules/<nombre>/{application,infrastructure,http}; agents = gateway del conector; payments = pagos; sweeps = barridos periódicos; admin = API del panel de la tienda
   checkout/         (por crear) Next.js: lo que ve el cliente. Público, sin cuenta. Vercel.
   admin/            (por crear) Next.js: panel de la plataforma y de las tiendas. Con login. Vercel.
   edge-connector/   (por crear) Go: el programa de la tienda que imprime por IPP (D-002, D-079).
@@ -101,7 +101,7 @@ Cada regla tiene su decisión en `docs/decisiones/` con el porqué.
 
 ### Datos y seguridad
 - **Todo acceso a datos de una tienda pasa por `TenantDb.run(tenantId, …)`** (D-051). Nunca crees un cliente de Prisma suelto en un módulo.
-- **`SystemDb` (sin RLS) solo para buscar por un valor único antes de saber la tienda** (D-090): hoy, la clave o el código de un conector, el pago de un webhook y los comandos de la outbox (D-101, D-103). También los barridos (D-110), pero **solo para leer** por estado y antigüedad: cada cambio va después por `TenantDb`. Un uso nuevo se justifica en `docs/decisiones`.
+- **`SystemDb` (sin RLS) solo para buscar por un valor único antes de saber la tienda** (D-090): hoy, la clave o el código de un conector, el pago de un webhook y los comandos de la outbox (D-101, D-103). También el usuario del admin y sus membresías, por id único (D-112), y los barridos (D-110), pero **solo para leer** por estado y antigüedad: cada cambio va después por `TenantDb`. Un uso nuevo se justifica en `docs/decisiones`.
 - **Trabajo periódico = `PeriodicTask` dentro de la API** (D-110): debe poder ejecutarse a la vez en varias instancias (updates condicionales o `SKIP LOCKED`). Nada de colas ni crons externos sin una decisión nueva.
 - **La API nunca se conecta como dueño de la base de datos ni como superusuario**, porque se saltaría RLS (D-047, D-056).
 - **Una tabla nueva con `tenant_id` debe añadirse a las políticas RLS** en una migración nueva (D-027).
@@ -159,6 +159,17 @@ Endpoints disponibles hoy:
 | `POST /orders/:id/document/complete` | Confirma la subida; el worker empieza a revisarlo (Bearer) |
 | `PUT /orders/:id/options` | Elige opciones y obtiene el precio congelado (Bearer) |
 | `POST /orders/:id/payment` | Paga (Bearer + cabecera `Idempotency-Key`, una por intento). Body `{ sourceToken }`. 202: pagado y en cola para imprimir; 422: tarjeta rechazada; 503: sin respuesta del proveedor, reintentar con la **misma** clave (D-100, D-104). En local, proveedor falso: `fake-ok`, `fake-declined`, `fake-insufficient-funds`, `fake-unavailable` (D-099) |
+
+Para el admin (`docs/decisiones/admin.md`), con `Authorization: Bearer fake-admin:<auth_provider_id>` en local (D-111):
+
+| Método y ruta | Uso |
+|---|---|
+| `GET /admin/me` | La persona y sus tiendas con su rol |
+| `GET /admin/tenants/:tenantId/attention` | Lo que necesita a una persona en esa tienda (D-114) |
+| `GET /admin/tenants/:tenantId/orders/:orderId` | Pedido, pago, intentos de impresión e historial |
+| `POST /admin/tenants/:tenantId/orders/:orderId/resolution` | `{ action: CAPTURE | VOID | REPRINT }` (D-113) |
+
+Antes del primer despliegue real: `docs/antes-de-produccion.md`.
 
 Para el conector (`packages/edge-protocol/PROTOCOL.md`, §7 para local): `POST /agent/v1/pair` y el WebSocket `/agent/v1`.
 

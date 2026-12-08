@@ -34,10 +34,12 @@ describe('edge agent settings', () => {
     expect(() => loadEnv(withoutSystem)).toThrow(/SYSTEM_DATABASE_URL/);
   });
 
-  it('refuses the fake payment provider and a plain ws:// URL in production', () => {
+  it('refuses the fake payment provider, the fake admin login and a plain ws:// URL in production', () => {
     const prod = { ...base, NODE_ENV: 'production', SALES_TAX_BPS: '700' };
     // Until Square or Stripe is wired (D-099), production cannot start at all: on purpose.
     expect(() => loadEnv({ ...prod, AGENT_WS_URL: 'wss://api.example.com/agent/v1' })).toThrow(/PAYMENT_PROVIDER/);
     expect(() => loadEnv(prod)).toThrow(/AGENT_WS_URL/);
+    // Same for the admin login until Clerk is wired (D-111).
+    expect(() => loadEnv(prod)).toThrow(/ADMIN_AUTH_PROVIDER/);
   });
 });

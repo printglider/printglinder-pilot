@@ -26,6 +26,7 @@ export class TenantDb {
  *   - the periodic sweep that marks printers of silent agents OFFLINE;
  *   - find the tenant of a payment named by a webhook, and deduplicate webhooks (D-103);
  *   - claim settlement commands from the outbox, which holds every shop's (D-101);
+ *   - the admin login: the user by its provider id and that user's memberships, before a shop is chosen (D-112);
  *   - the block 5 sweeps (D-110): READ-ONLY lookups by state and age (abandoned orders, stale PENDING payments,
  *     the attention report), and deleting old processed rows of webhook_events, which has no tenant.
  * Every query here must filter by a unique hash or id (or, for the outbox, take whole rows of its own

@@ -18,9 +18,10 @@ Cada decisión estructural o funcional del código queda aquí. Sirve para dos c
 | [api.md](api.md) | App NestJS: estructura, roles de base de datos, checkout, tests e2e, cómo arrancar en local |
 | [gateway-conector.md](gateway-conector.md) | Módulo `agents` de la API: emparejamiento, WebSocket del conector, envío de trabajos y sus resultados |
 | [pagos.md](pagos.md) | Módulo `payments` de la API: proveedor de pago, autorizar = imprimir, captura y anulación por la outbox, webhooks |
+| [admin.md](admin.md) | Módulo `admin` de la API: login (Clerk, falso en local), acceso por tienda, resolver pedidos que necesitan a una persona |
 | [barridos.md](barridos.md) | Bloque 5: barridos periódicos (pedidos abandonados, pagos `PENDING`, informe de atención, limpieza) y `PeriodicTask` |
 
-El flujo completo de un pedido (quién habla con quién) está en [../flujo.md](../flujo.md).
+El flujo completo de un pedido (quién habla con quién) está en [../flujo.md](../flujo.md). Lo que falta antes del primer despliegue real, en [../antes-de-produccion.md](../antes-de-produccion.md).
 
 Cuando nazca un módulo nuevo (`api/orders`, `edge-connector`, `doc-worker`...) se crea su archivo y se añade a esta tabla.
 

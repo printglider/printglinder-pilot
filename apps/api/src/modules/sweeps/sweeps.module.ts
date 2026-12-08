@@ -13,5 +13,7 @@ import { SweepScheduler } from './infrastructure/sweep-scheduler.js';
 @Module({
   imports: [OrdersModule, PaymentsModule],
   providers: [AttentionReport, SweepScheduler, { provide: ATTENTION_REPOSITORY, useClass: PrismaAttentionRepository }],
+  // The admin shows each shop its own summary (D-114).
+  exports: [AttentionReport],
 })
 export class SweepsModule {}

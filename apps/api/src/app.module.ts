@@ -9,10 +9,11 @@ import { OrdersModule } from './modules/orders/orders.module.js';
 import { AgentsModule } from './modules/agents/agents.module.js';
 import { PaymentsModule } from './modules/payments/payments.module.js';
 import { SweepsModule } from './modules/sweeps/sweeps.module.js';
+import { AdminModule } from './modules/admin/admin.module.js';
 import { HealthController } from './health.controller.js';
 
 @Module({
-  imports: [ConfigModule, DatabaseModule, ClockModule, QrModule, StorageModule, CheckoutModule, OrdersModule, AgentsModule, PaymentsModule, SweepsModule],
+  imports: [ConfigModule, DatabaseModule, ClockModule, QrModule, StorageModule, CheckoutModule, OrdersModule, AgentsModule, PaymentsModule, SweepsModule, AdminModule],
   controllers: [HealthController],
 })
 export class AppModule {}

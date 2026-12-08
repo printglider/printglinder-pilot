@@ -55,6 +55,11 @@ const EnvSchema = z
     FAKE_PAYMENTS_WEBHOOK_SECRET: z.string().min(16).default('fake-payments-webhook-secret-dev'),
     /** How often the relay captures or voids what the outbox holds (D-101). */
     PAYMENT_RELAY_INTERVAL_SECONDS: z.coerce.number().int().min(1).max(3600).default(5),
+    /**
+     * Login provider of the admin (D-111). Only "fake" until Clerk is wired before production; refused there.
+     * The fake one takes `Authorization: Bearer fake-admin:<auth_provider_id>`.
+     */
+    ADMIN_AUTH_PROVIDER: z.enum(['fake']).default('fake'),
     /** How often the sweeps close abandoned orders and resolve PENDING payments (D-106, D-107). */
     SWEEP_INTERVAL_SECONDS: z.coerce.number().int().min(5).max(3600).default(60),
     /** How often the attention report and the cleanup of old webhook events run (D-108, D-109). */
@@ -80,6 +85,9 @@ const EnvSchema = z
     }
     if (env.NODE_ENV === 'production' && env.PAYMENT_PROVIDER === 'fake') {
       ctx.addIssue({ code: 'custom', path: ['PAYMENT_PROVIDER'], message: 'the fake provider is not allowed in production' });
+    }
+    if (env.NODE_ENV === 'production' && env.ADMIN_AUTH_PROVIDER === 'fake') {
+      ctx.addIssue({ code: 'custom', path: ['ADMIN_AUTH_PROVIDER'], message: 'the fake admin login is not allowed in production' });
     }
     if (env.NODE_ENV === 'production' && !env.AGENT_WS_URL.startsWith('wss://')) {
       ctx.addIssue({ code: 'custom', path: ['AGENT_WS_URL'], message: 'must be wss:// in production' });

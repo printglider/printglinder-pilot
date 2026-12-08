@@ -61,7 +61,7 @@ Por qué el worker y no el navegador ni la API:
 
 | # | Sentido | Qué | Estado |
 |---|---|---|---|
-| 20 | API → Proveedor | Completo: **captura**. Cancelado, caducado o rechazado: **anula**. Parcial o resultado desconocido: el dinero queda retenido y decide una persona de la tienda (admin, bloque 6). La orden se guarda en la outbox con el cambio del pedido y la ejecuta el relay, con reintentos | Hecho con el proveedor falso (D-101) |
+| 20 | API → Proveedor | Completo: **captura**. Cancelado, caducado o rechazado: **anula**. Parcial o resultado desconocido: el dinero queda retenido y decide una persona de la tienda desde el admin (D-113). La orden se guarda en la outbox con el cambio del pedido y la ejecuta el relay, con reintentos | Hecho con el proveedor falso (D-101) |
 | 21 | API → Email | Aviso a la tienda (y recibo al cliente, si se decide) | Fase 2 (D-105). En el MVP, la tienda ve en el admin los pedidos que necesitan a una persona; el recibo lo puede mandar el proveedor de pago |
 | 22 | API → Checkout | Estado final, por el mismo polling del paso 8 | El endpoint existe |
 
@@ -72,7 +72,8 @@ Por qué el worker y no el navegador ni la API:
 | Conector → API | `POST /agent/v1/pair`, una vez, con el código de 8 caracteres del admin (en local, lo muestra `docker compose logs setup`) | Hecho (D-091) |
 | Conector → API | `heartbeat`. Con 3 seguidos perdidos, la impresora pasa a `OFFLINE` y el checkout deja de aceptar pedidos | Hecho (D-092) |
 | API → Conector | `config.sync`: impresoras y su configuración, tras cada `hello` | Hecho (D-096). Reenviarlo cuando el admin cambie una impresora: bloque 6 |
-| Admin ↔ API | Tiendas, ubicaciones, impresoras, precios, emparejar conectores, generar QR, resolver `NEEDS_ATTENTION` | Por hacer (bloque 6). Login pendiente (Clerk o Better Auth) |
+| Admin ↔ API | Login, tiendas del usuario, lo que necesita a una persona, detalle del pedido y resolver `NEEDS_ATTENTION`/`PARTIAL` (cobrar, anular, reimprimir) | Hecho, 6a (D-111 a D-114). Login falso en local; Clerk antes de producción |
+| Admin ↔ API | Tiendas, ubicaciones, impresoras, precios, emparejar y revocar conectores, generar QR | Por hacer (6b) |
 
 ## 7. Trabajos en segundo plano
 
@@ -94,7 +95,7 @@ Por qué el worker y no el navegador ni la API:
 3. **Gateway del conector**: hecho (D-090 a D-098). La impresora simulada y el conector quedan para el vibe coder.
 4. **Pagos**: hecho con el proveedor falso (D-099 a D-104). Falta el proveedor real (Square o Stripe).
 5. **Barridos periódicos**: hecho (D-105 a D-110). La outbox general, pg-boss y los emails pasan a la fase 2.
-6. API del admin, con la lista de pedidos que necesitan a una persona (sustituye a los emails en el MVP).
+6. API del admin. **6a hecho** (D-111 a D-114): login detrás de una interfaz, acceso por tienda, lo que necesita a una persona y resolverlo. **6b**: impresoras, precios, QR y conectores.
 
 ## Pendientes de este flujo
 

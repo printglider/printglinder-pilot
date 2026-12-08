@@ -156,13 +156,13 @@ export class PrismaPrintJobRepository implements PrintJobRepository {
 class JobChangedError extends Error {}
 
 /**
- * Step 15 of docs/flujo.md inside the caller's transaction: order QUOTED -> QUEUED (optimistic lock), a new
+ * Step 15 of docs/flujo.md inside the caller's transaction: order QUOTED (or NEEDS_ATTENTION, a reprint) -> QUEUED (optimistic lock), a new
  * print_jobs row (DISPATCHED) and the history entry. False, with nothing written, if the order changed since
  * the plan was made. The payment flow calls it in the same transaction that marks the payment AUTHORIZED (D-102).
  */
 export async function queueOrderInTx(tx: TenantTx, plan: QueuePlan, actor: string): Promise<boolean> {
   const { count } = await tx.order.updateMany({
-    where: { id: plan.orderId, version: plan.expectedVersion, status: 'QUOTED' },
+    where: { id: plan.orderId, version: plan.expectedVersion, status: plan.from },
     data: { status: 'QUEUED', version: { increment: 1 } },
   });
   if (count === 0) return false;
@@ -181,7 +181,7 @@ export async function queueOrderInTx(tx: TenantTx, plan: QueuePlan, actor: strin
     data: {
       tenantId: plan.tenantId,
       orderId: plan.orderId,
-      fromStatus: 'QUOTED',
+      fromStatus: plan.from,
       toStatus: 'QUEUED',
       actor,
       data: { jobId: plan.jobId, attempt: plan.attempt },

@@ -19,7 +19,10 @@ const ids = {
   location: '01930000-0000-7000-8000-0000000000ab',
   printer: '01930000-0000-7000-8000-0000000000ac',
   agent: '01930000-0000-7000-8000-0000000000ad',
+  owner: '01930000-0000-7000-8000-0000000000ae',
 };
+/** auth_provider_id of the dev shop owner: the admin logs in with `Bearer fake-admin:dev_owner` (D-111). */
+const DEV_OWNER = 'dev_owner';
 
 // System role (BYPASSRLS): seeding writes across tenants, which the app role cannot do.
 const db = createDbClient({ connectionString: systemUrl, poolSize: 1 });
@@ -101,6 +104,18 @@ try {
     });
   }
 
+  // A shop owner for the admin, with the fake login (D-111).
+  await db.user.upsert({
+    where: { id: ids.owner },
+    update: {},
+    create: { id: ids.owner, authProviderId: DEV_OWNER, email: 'owner@selfprint.dev' },
+  });
+  await db.membership.upsert({
+    where: { tenantId_userId: { tenantId: ids.tenant, userId: ids.owner } },
+    update: {},
+    create: { tenantId: ids.tenant, userId: ids.owner, role: 'OWNER' },
+  });
+
   const ring = JSON.parse(keyringJson) as { currentKid: number; keys: Record<string, string> };
   const keyring = createKeyring(ring.currentKid, Object.fromEntries(Object.entries(ring.keys).map(([k, v]) => [Number(k), v])));
   const token = signQrToken({ printerId: printer.id, tenantId: ids.tenant, qrVersion: printer.qrVersion }, keyring);
@@ -111,6 +126,7 @@ try {
       ? `Connector pairing code (valid 15 min): ${pairingCode}  ->  POST http://localhost:3000/agent/v1/pair`
       : 'Connector already paired. New code: docker compose run --rm -e REPAIR_AGENT=1 setup',
   );
+  console.log(`Admin (shop owner): Authorization: Bearer fake-admin:${DEV_OWNER}  ->  GET http://localhost:3000/admin/me`);
 } finally {
   await db.$disconnect();
 }

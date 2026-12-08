@@ -60,6 +60,8 @@ export interface QueuePlan {
   readonly orderId: string;
   /** Order version read by the plan: queuing only applies if nobody moved the order since. */
   readonly expectedVersion: number;
+  /** QUOTED when the customer pays (D-102); NEEDS_ATTENTION when staff decide to reprint (D-113). */
+  readonly from: 'QUOTED' | 'NEEDS_ATTENTION';
   readonly jobId: string;
   readonly attempt: number;
   readonly printerId: string;
