@@ -342,4 +342,6 @@
 - **Confirmar D-070 con el architect** (Architect): topología de despliegue, región `us-east-1` y entornos `staging`/`prod`.
 - **Contratar Vercel Pro** (Tech lead): necesario para uso comercial; revisar precios.
 - **Imágenes Docker de producción de la API y del worker** (Architect): separadas, sin dependencias de desarrollo, con usuario sin privilegios, y Node 22 o 24 (D-075, D-087).
-- **Lenguaje del conector** (Vibe coder + Tech lead): Go según D-002; confirmar con quien lo va a escribir (D-079).
+- **Lenguaje y repo del conector** (Vibe coder + Tech lead):
+  - **lenguaje:** Go según D-002. Falta confirmar si el vibe coder lo escribió en Go o en Rust (D-079);
+  - **repo:** hoy el vibe coder lo tiene en un repo aparte. Falta decidir si se queda allí o viene a este monorepo, en `apps/edge-connector/`. Si se queda aparte, hay que decidir también cómo sigue los cambios de `packages/edge-protocol`: por ejemplo, anotando contra qué commit de este repo está probado.
