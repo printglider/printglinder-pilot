@@ -77,6 +77,7 @@
   - **una sola app Next.js con secciones:** mezcla la superficie pública con la autenticada y hace más pesado el checkout.
 - **Si cambia el requisito:** si el frontend lo hiciera un tercero sin acceso al backend, se extraería esa app y se publicarían `domain` y `api-contract` en un registro privado.
 - **Ampliada por D-121:** `packages/api-contract` existe desde el bloque 7, antes que las apps, para que el vibe coder las construya contra él.
+- **Ampliada por D-135:** `apps/admin` existe desde el bloque 9 (`admin-web.md`). El checkout sigue sin crear.
 - **Concepto:** separar por **audiencia y superficie de ataque**, no por tecnología.
 
 ### D-070 · Despliegue: API en AWS `us-east-1`, frontends en Vercel
@@ -260,6 +261,7 @@
   - el contrato es `packages/edge-protocol` (`PROTOCOL.md` y JSON Schema), y lo mantiene el tech lead.
 - **Objetivo:** que el conector se construya contra el contrato y contra la API en Docker, sin depender de una impresora física (impresora IPP simulada en el bloque 3).
 - **Si cambia el requisito:** actualizar la tabla de equipo en `AGENTS.md`.
+- **Modificada por D-147:** la web del admin pasa al tech lead. El vibe coder sigue con el checkout y el conector.
 
 ### D-105 · Bloque 5 recortado para el MVP: solo barridos; outbox general, cola y emails a la fase 2
 - **Qué:** el bloque 5 deja de ser "outbox, cola y emails". En el MVP solo incluye los **barridos periódicos**:
@@ -323,6 +325,18 @@
   - si la tienda necesita avisos fuera del admin, mirar antes algo más simple que el email (SMS, Slack o una notificación push), enviado por la outbox (D-101);
   - si se quiere mandar al cliente un enlace de seguimiento, el token va en el fragmento de la URL (D-061).
 - **Concepto:** **YAGNI**. Quitarlo del plan, y no solo aplazarlo, evita que alguien lo construya porque "estaba en la fase 2".
+
+### D-147 · La web del admin la hace el tech lead
+- **Qué:**
+  - **decisión del tech lead** (8 dic 2026, confirmada el 9 dic al empezar el bloque 9);
+  - `apps/admin` la construye el tech lead, con Claude, como bloque 9 (`admin-web.md`, D-135 a D-146);
+  - el vibe coder sigue con el checkout y el Edge Connector (D-079).
+- **Dónde:** tabla de equipo de `AGENTS.md`.
+- **Por qué:** disponibilidad del vibe coder. El conector en Go y el checkout ya llenan su tiempo hasta el MVP, y la tienda piloto necesita el panel para dar de alta impresoras, precios y QR antes de la primera impresión real.
+- **Objetivo:** que el admin no espere al vibe coder y esté listo antes que el checkout.
+- **Alternativa descartada:** esperar al vibe coder. El admin llegaría después del checkout y del conector, demasiado cerca del piloto.
+- **Si cambia el requisito:** si el vibe coder toma el admin, basta con cambiar la tabla de equipo. `admin-web.md` y `AGENTS.md` §6 explican cómo está construido.
+- **Concepto:** **repartir por disponibilidad, no por etiqueta.** "Frontend" no obliga a que lo haga una sola persona si el contrato (D-121) deja claro dónde se tocan las piezas.
 
 ## Pendientes
 - **Confirmar D-070 con el architect** (Architect): topología de despliegue, región `us-east-1` y entornos `staging`/`prod`.

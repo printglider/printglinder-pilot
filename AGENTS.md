@@ -19,14 +19,14 @@ SaaS de autoservicio de impresión. Piloto en Florida (USA); MVP a mediados de f
 
 | Rol | Se encarga de |
 |---|---|
-| Tech lead | Dominio, API, base de datos, contratos, revisión |
-| Senior vibe coder | Frontends (checkout y admin) y Edge Connector (D-079) |
+| Tech lead | Dominio, API, base de datos, contratos, web del admin (D-147), revisión |
+| Senior vibe coder | Checkout y Edge Connector (D-079, D-147) |
 | Senior systems architect | Infraestructura AWS y Terraform |
 
 ## 2. Antes de escribir código: lee esto
 
 - **`docs/flujo.md`** describe el flujo completo de un pedido: quién habla con quién, en qué sentido, y qué está hecho y qué no.
-- **`docs/decisiones/`** es la memoria técnica del proyecto. Cada decisión (D-001…D-134+) explica qué, dónde, por qué y **qué tocar si cambia el requisito**.
+- **`docs/decisiones/`** es la memoria técnica del proyecto. Cada decisión (D-001…D-147+) explica qué, dónde, por qué y **qué tocar si cambia el requisito**.
   - Antes de cambiar algo, busca su decisión: `grep -rn "D-0" docs/decisiones` o busca por nombre de archivo.
   - Empieza por `README.md`, que tiene el índice, y luego el archivo del área que vas a tocar.
 - **`packages/edge-protocol/PROTOCOL.md`** describe cómo hablan la API y el conector de la tienda.
@@ -38,7 +38,7 @@ SaaS de autoservicio de impresión. Piloto en Florida (USA); MVP a mediados de f
 apps/
   api/              NestJS 12. Módulos en src/modules/<nombre>/{application,infrastructure,http}; agents = gateway del conector; payments = pagos; sweeps = barridos periódicos; admin = API del panel de la tienda
   checkout/         (por crear) Next.js: lo que ve el cliente. Público, sin cuenta. Vercel.
-  admin/            (por crear) Next.js: panel de la plataforma y de las tiendas. Con login. Vercel.
+  admin/            Next.js: panel de las tiendas (el de la plataforma, más adelante). Con login. Vercel. D-135 a D-146
   edge-connector/   (por crear) Go: el programa de la tienda que imprime por IPP (D-002, D-079).
   doc-worker/       Revisa y sanea los archivos subidos (qpdf, pdf-lib, poppler). Sin compilar: type stripping.
 packages/
@@ -69,13 +69,19 @@ node apps/api/scripts/init-env.ts              # una vez: crea apps/api/.env con
 docker compose up -d --build --wait            # Postgres, S3, migraciones + datos de ejemplo, API, doc-worker
 docker compose logs setup                      # muestra la URL del QR y el código para emparejar el conector
 ```
+
+**Admin** (con el backend de Docker en marcha; D-135):
+```powershell
+pnpm --filter @selfprint/admin dev             # http://localhost:3002; entra con el id dev_owner (OWNER de la tienda de ejemplo)
+```
+Sin `.env` usa la API local y el login falso; las variables están en `apps/admin/.env.example`.
 Después de un `git pull`, repite `docker compose up -d --build --wait`. Para empezar de cero: `docker compose down -v`.
 
 | Pieza | URL local |
 |---|---|
 | API | http://localhost:3000 (`/health` para comprobar que vive) |
 | Checkout | http://localhost:3001 (fuera de Docker, `next dev`) |
-| Admin | http://localhost:3002 (fuera de Docker, `next dev`) |
+| Admin | http://localhost:3002 (fuera de Docker, `pnpm --filter @selfprint/admin dev`) |
 | S3 (RustFS) | http://localhost:9000 · consola web http://localhost:9001/rustfs/console/ (usuario `selfprint`, clave `selfprint-dev-secret`) |
 | Postgres | localhost:5432 |
 
@@ -134,12 +140,12 @@ Cada regla tiene su decisión en `docs/decisiones/` con el porqué.
 
 ## 6. Frontends (checkout y admin)
 
-Aún no están creados. Cuando se creen (el flujo completo, paso a paso, está en `docs/flujo.md`):
+El admin ya existe (`apps/admin`, `docs/decisiones/admin-web.md`); el checkout aún no. Para los dos (el flujo completo, paso a paso, está en `docs/flujo.md`):
 - **Ubicación:** `apps/checkout` y `apps/admin`, dos apps Next.js separadas (D-069).
 - **Tipos de la API:** vienen de `@selfprint/api-contract` (D-121, `docs/decisiones/api-contract.md`). Contiene los esquemas Zod de cada petición, respuesta y error, y `routes`, la tabla de las rutas. Con `import type`, nada pesa en el bundle:
   - `OrderResponse`, `CheckoutPrinterResponse`, `PrinterResponse`…, y `BodyOf<'payOrder'>`, `SuccessOf<'payOrder'>` y `ErrorCodeOf<'payOrder'>` por ruta;
   - para validar un formulario con las mismas reglas que la API, se importa el esquema: `PriceListBody.safeParse(form)`;
-  - `packages/api-contract/openapi.json` (OpenAPI 3.1, generado) sirve para un visor o para un cliente generado. Elegir entre eso y los tipos del paquete está en Pendientes de `api-contract.md`.
+  - `packages/api-contract/openapi.json` (OpenAPI 3.1, generado) sirve para un visor o para un cliente generado. El admin usa los tipos del paquete con un `fetch` tipado por `routes` (`apps/admin/src/lib/api/client.ts`, D-136); el checkout puede reutilizar ese enfoque o elegir otro (Pendientes de `api-contract.md`).
 - **Subida de archivos** (D-081, D-082, D-086), siempre del navegador **directamente a S3**, nunca a través de Vercel (D-070):
   1. `<input type="file" accept="application/pdf,image/jpeg,image/png">`. Con ese `accept`, Safari en iPhone convierte las fotos HEIC a JPEG;
   2. `POST /orders/:id/document` con `{ filename, contentType, sizeBytes }`. Devuelve `{ url, fields, expiresAt, maxBytes }`;
@@ -151,7 +157,7 @@ Aún no están creados. Cuando se creen (el flujo completo, paso a paso, está e
 - **CORS:** la API solo acepta llamadas de navegador desde `localhost:3001` (checkout) y `localhost:3002` (admin) en local (D-076). Si usas otro puerto, el navegador bloqueará las llamadas. Los métodos permitidos salen de la tabla del contrato (`GET`, `POST`, `PUT`, `PATCH`) (D-124).
 - **Autenticación:**
   - checkout: el token del pedido va en `Authorization: Bearer <accessToken>`; se recibe **una sola vez** al crear el pedido (D-061). Se guarda en `sessionStorage` con una clave por pedido (por ejemplo `selfprint:order:<orderId>`): una recarga sigue donde estaba y al cerrar la pestaña desaparece (D-127). Nunca en `localStorage` ni en la URL;
-  - admin: `Authorization: Bearer <token del login>`. En producción, Clerk (D-111), que se conecta antes del primer despliegue (`docs/antes-de-produccion.md`); en local, `fake-admin:<auth_provider_id>`. Sin cookies entre dominios.
+  - admin: `Authorization: Bearer <token del login>`. En producción, Clerk (D-111), que se conecta antes del primer despliegue (`docs/antes-de-produccion.md`); en local, `fake-admin:<auth_provider_id>`. Sin cookies entre dominios. En el admin, todo pasa por `src/lib/auth` (D-137).
 - **Decisión por `code`, nunca por el texto:** todo error es `ApiError = { code, message?, issues?, declineCode? }` (D-123). La interfaz decide según `code` (`QR_REVOKED`, `PRINTER_NOT_ACCEPTING_ORDERS`, `CONCURRENT_UPDATE`…), con un `switch` sobre `ErrorCodeOf<'ruta'>` y siempre un caso por defecto para los genéricos (`NOT_FOUND`, `VALIDATION_FAILED`, `PAYLOAD_TOO_LARGE`, `INTERNAL_ERROR`). `message` nunca se muestra al usuario.
 - **El checkout es para móviles con 4G en una tienda:** ligero, sin librerías pesadas y accesible.
 
@@ -189,7 +195,7 @@ Para el admin (`docs/decisiones/admin.md`), con `Authorization: Bearer fake-admi
 | `POST …/agents/:id/discovery` (O) | `{ probe? }` → 202 con la búsqueda de impresoras en la LAN de ese conector. Si ya hay una en curso, devuelve esa (D-132) |
 | `GET …/agents/:id/discovery` | La última búsqueda: `status` `PENDING`, `DONE` o `EXPIRED`, con `printers[]` y `unreachable[]` (D-132) |
 
-**Buscar y vincular impresoras** (API del bloque 8; D-131, D-132, D-134). La pantalla es parte de la web del admin, que es el bloque 9. La tienda crea "Impresora 1" sin dirección (`linked: false`, no acepta pedidos) y después:
+**Buscar y vincular impresoras** (API del bloque 8; D-131, D-132, D-134). La pantalla está en la página de cada conector del admin (`apps/admin/src/features/connectors`, D-144). La tienda crea "Impresora 1" sin dirección (`linked: false`, no acepta pedidos) y después:
 1. En la lista de conectores, el botón "Buscar impresoras" solo se activa si `online` es `true`.
 2. `POST …/agents/:id/discovery`, con `{ probe: ["192.168.1.20"] }` opcional para redes donde no funciona la búsqueda automática (hasta 10 IP, nombres de host o URI `ipp://`). 202 con la búsqueda.
 3. `GET …/agents/:id/discovery` cada 2 s mientras `status` sea `PENDING` (tarda hasta 30 s). Con `EXPIRED`, ofrece buscar otra vez.
