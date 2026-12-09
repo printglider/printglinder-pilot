@@ -73,7 +73,7 @@ Por qué el worker y no el navegador ni la API:
 | Conector → API | `heartbeat`. Con 3 seguidos perdidos, la impresora pasa a `OFFLINE` y el checkout deja de aceptar pedidos | Hecho (D-092) |
 | API → Conector | `config.sync`: impresoras y su configuración, tras cada `hello` y cada vez que el admin cambia una de sus impresoras | Hecho (D-096, D-117) |
 | API → Conector | Cierre `4401` al revocarlo o al darle un código nuevo desde el admin: debe emparejarse otra vez | Hecho (D-118) |
-| Admin → API | Buscar impresoras: `POST …/agents/:agentId/discovery` → 202 (solo `OWNER`, conector conectado); después `GET …/agents/:agentId/discovery` cada 2 s mientras esté `PENDING` | Hecho en la API, bloque 8 (D-132). La pantalla es el bloque 9 |
+| Admin → API | Buscar impresoras: `POST …/agents/:agentId/discovery` → 202 (solo `OWNER`, conector conectado); después `GET …/agents/:agentId/discovery` cada 2 s mientras esté `PENDING` | Hecho: API en el bloque 8 (D-132), pantalla en el bloque 9 (D-144) |
 | API → Conector | `printers.discover`: al instante, en el `tick` o en el `hello` si el conector estaba en otra instancia o desconectado; caduca a los 60 s | Hecho en la API (D-129, D-133). Falta el lado del conector (Go) |
 | Conector → API | `printers.discovered`: lo que ve en la LAN por DNS-SD y por los sondeos, en 30 s como mucho. Se guarda la primera respuesta | Hecho en la API (D-129, D-133). Falta el lado del conector (Go) |
 | Admin → API | Vincular: `PATCH …/printers/:id { agentId, ippUri, deviceUuid }` con lo elegido de la lista. El conector recibe `config.sync` con `deviceUuid` y, antes de cada trabajo, comprueba que la dirección sigue siendo esa impresora (`DEVICE_MISMATCH`) | Hecho en la API (D-130, D-134). Falta la comprobación en el conector |
@@ -104,7 +104,7 @@ Por qué el worker y no el navegador ni la API:
    - **6b** (D-115 a D-120): roles, tienda, ubicaciones, impresoras, precios, QR y conectores.
 7. **Contrato de la API** para los frontends: hecho (D-121 a D-127). `@selfprint/api-contract` y `openapi.json`.
 8. **Búsqueda de impresoras desde el admin**, lado servidor: hecho (D-129 a D-134). Protocolo, base de datos, API y gateway. La búsqueda en Go dentro del conector sigue siendo del vibe coder; la pantalla es parte del punto 9.
-9. **Web del admin (`apps/admin`)**: pendiente. Incluye la pantalla de "Buscar impresoras" (flujo en `AGENTS.md` §6). Quién la hace se cierra en el bloque 9.
+9. **Web del admin (`apps/admin`)**: hecho (D-135 a D-146, `decisiones/admin-web.md`). Lo que necesita a una persona, pedidos y su resolución, tienda y ubicaciones, impresoras, precios, QR y conectores, con la pantalla de "Buscar impresoras" (D-144). Login falso en local; Clerk, antes de producción. Falta probar la búsqueda con el conector real de Go.
 
 ## Pendientes de este flujo
 

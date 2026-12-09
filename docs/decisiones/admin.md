@@ -301,4 +301,4 @@ Errores del bloque 8: 409 `DEVICE_ALREADY_LINKED` (D-134) · 409 `AGENT_OFFLINE`
 | Cobrar solo una parte en `PARTIAL` | Tech lead (negocio) | `PaymentGateway.capture` con importe + outbox |
 | Invitar a empleados (crear `users` y `memberships`) | Tech lead | Con Clerk, antes de producción |
 | Conectar Clerk | Tech lead | `docs/antes-de-produccion.md` |
-| Pantalla del admin para buscar y vincular impresoras. El flujo está en `AGENTS.md` §6 | Bloque 9 (web del admin) | `apps/admin` (D-132, D-134) |
+| ~~Pantalla del admin para buscar y vincular impresoras~~ Hecha en el bloque 9, en la página de cada conector (D-144) | — | `apps/admin` (D-132, D-134) |

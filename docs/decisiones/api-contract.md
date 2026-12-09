@@ -141,6 +141,7 @@ Un `import type` no añade nada al bundle. Para validar un formulario con las re
 - **Ojo:** los `id` viven en el registro global de Zod, y dos esquemas con el mismo `id` hacen fallar la carga del paquete.
 - **Si cambia el requisito:** servir el documento desde la API (`GET /openapi.json`) es una ruta más. Hoy no hace falta, porque los frontends están en el repo.
 - **Concepto:** OpenAPI 3.1 es JSON Schema 2020-12 más las operaciones HTTP, así que generarlo es casi gratis.
+- **Ampliada por D-136:** el admin usa la opción 1, los tipos del paquete con un `fetch` tipado por `routes`. El checkout aún puede elegir.
 
 ### D-126 · El checkout no sigue el pedido después de pagar: solo consulta mientras se revisa el archivo
 - **Qué:**
@@ -180,6 +181,6 @@ Un `import type` no añade nada al bundle. Para validar un formulario con las re
 
 | Tema | Quién decide | Dónde impacta |
 |---|---|---|
-| Cómo consumen los frontends el contrato: tipos del paquete directamente o cliente generado (`openapi-typescript` + `openapi-fetch`) | Vibe coder | `apps/checkout`, `apps/admin` (D-125) |
+| Cómo consume el checkout el contrato: tipos del paquete directamente o cliente generado (`openapi-typescript` + `openapi-fetch`). El admin ya decidió: tipos del paquete y un `fetch` tipado (D-136) | Vibe coder | `apps/checkout` (D-125) |
 | Servir `openapi.json` desde la API o publicar un visor (Swagger UI, Scalar) | Tech lead + vibe coder | `bootstrap.ts` (D-125) |
 | Versionar la API (`/v1`) cuando haya clientes fuera de este repo | Tech lead | `routes.ts` y controllers |

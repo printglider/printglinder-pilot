@@ -1,6 +1,7 @@
 # Keep the Docker build context small and free of secrets and host-built artifacts.
 **/node_modules
 **/dist
+**/.next
 **/coverage
 **/.env
 **/.env.*
