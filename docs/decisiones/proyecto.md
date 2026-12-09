@@ -338,6 +338,31 @@
 - **Si cambia el requisito:** si el vibe coder toma el admin, basta con cambiar la tabla de equipo. `admin-web.md` y `AGENTS.md` §6 explican cómo está construido.
 - **Concepto:** **repartir por disponibilidad, no por etiqueta.** "Frontend" no obliga a que lo haga una sola persona si el contrato (D-121) deja claro dónde se tocan las piezas.
 
+### D-148 · Guía del entorno local y `dev-order`: un pedido pagado sin checkout
+- **Qué:**
+  - `docs/entorno-local.md`: requisitos, primera vez, admin, cómo emparejar el conector, vincular una impresora real, mandarle trabajos, el día a día y problemas frecuentes. Está escrita para el vibe coder, que prueba el conector desde su propio repo;
+  - `apps/api/scripts/dev-order.ts`: hace lo que hará el checkout. Crea el pedido desde el QR, sube el archivo a S3, elige opciones y paga con el proveedor falso (D-099). Después sigue el pedido hasta que termina. Opciones: archivo propio, `--printer`, `--copies`, `--color`, `--duplex`, `--paper`, `--card` y `--wait`;
+  - el token del QR lo pide a la API del admin como `dev_owner` (D-111, D-119), así que sirve para cualquier impresora vinculada, no solo la del seed.
+- **Dónde:** `docs/entorno-local.md`, `apps/api/scripts/dev-order.ts`. Enlazada desde `AGENTS.md` §4 y §6, y desde `PROTOCOL.md` §7.
+- **Por qué:**
+  - sin checkout, la única forma de que el conector reciba un `job.dispatch` eran unos diez pasos HTTP a mano, con una subida multipart a S3;
+  - el simulador que se usó en los bloques anteriores es privado y no está en el repo;
+  - `AGENTS.md` §4 lista los comandos, pero no los requisitos de una máquina nueva, los puertos que tienen que estar libres, ni qué hacer cuando algo falla.
+- **Objetivo:** que alguien con el repo recién clonado pueda emparejar su conector, vincular su impresora e imprimir con un solo comando. Verificado el 9 dic 2026 con un clon limpio de `main` y Docker sin datos:
+  - `pnpm install` (unos 70 s), `init-env` y `docker compose up` (unos 30 s con la imagen ya construida);
+  - pedido completado y cobrado, tarjeta rechazada, archivo propio PNG con opciones, conector desconectado (se queda `QUEUED`) y atasco (`NEEDS_ATTENTION`, visible en el admin);
+  - un código nuevo con `REPAIR_AGENT=1` corta al conector conectado.
+- **Alternativa descartada:**
+  - **publicar el simulador privado:** mezcla el conector falso con el pedido, y el vibe coder ya tiene el conector real;
+  - **los pasos con `curl` en la guía:** dependen del sistema operativo (las comillas del JSON en PowerShell, la subida multipart) y nadie los repetiría más de una vez;
+  - **firmar el token del QR con la clave de `.env`, como el seed:** solo serviría para la impresora del seed.
+- **Si cambia el requisito:**
+  - cuando exista el checkout, `dev-order` sigue sirviendo para probar el conector sin abrir el móvil; se puede borrar si nadie lo usa;
+  - si cambia una ruta del checkout o del admin, `pnpm -r typecheck` falla aquí, porque el script usa los tipos de `@selfprint/api-contract`;
+  - si el conector necesita correr en otro PC de la red, hay que cambiar `AGENT_WS_URL` y `S3_PUBLIC_ENDPOINT` en `docker-compose.yml` (guía §7).
+- **Seguridad:** solo funciona contra la API local. El login `fake-admin` y el proveedor de pago falso no existen en producción.
+- **Concepto:** **probar una pieza sin esperar a las demás.** Un *driver* de pruebas sustituye al cliente que falta para que el conector tenga trabajo real, con los mismos endpoints que usará el checkout.
+
 ## Pendientes
 - **Confirmar D-070 con el architect** (Architect): topología de despliegue, región `us-east-1` y entornos `staging`/`prod`.
 - **Contratar Vercel Pro** (Tech lead): necesario para uso comercial; revisar precios.

@@ -110,7 +110,7 @@ With the backend running (`docker compose up -d --build --wait`, see the repo RE
 
 1. `docker compose logs setup` prints a pairing code for the demo shop's connector (valid 15 min). For a new one: `docker compose run --rm -e REPAIR_AGENT=1 setup`, or from the admin API: `POST /admin/tenants/<shop>/agents/<agent>/pairing-code` with `Authorization: Bearer fake-admin:dev_owner`.
 2. `POST http://localhost:3000/agent/v1/pair` with that code returns the key and `wsUrl` = `ws://localhost:3000/agent/v1` (plain `ws://` only in local; production is `wss://`).
-3. To get a job: create an order from the QR in the same logs, upload a file, choose options, then pay with the fake provider: `POST /orders/:id/payment` with the order token, an `Idempotency-Key` header and `{"sourceToken": "fake-ok"}`. The order goes `QUEUED` and the connector receives `job.dispatch`. The download URL points to `http://localhost:9000` (local S3).
+3. To get a job: `node apps/api/scripts/dev-order.ts` (D-148). It does what the checkout will: creates an order from the printer's QR, uploads a file, chooses options and pays with the fake provider (`fake-ok`). The order goes `QUEUED` and the connector receives `job.dispatch`; the script then prints every state change. The download URL points to `http://localhost:9000` (local S3), so the connector must run on the same machine as Docker. Step by step, in Spanish: `docs/entorno-local.md`.
 4. `GET /orders/:id` shows how the order reacts to each event the connector sends.
 
 ## 8. Printer discovery (D-129)

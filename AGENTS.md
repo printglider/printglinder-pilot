@@ -26,7 +26,7 @@ SaaS de autoservicio de impresión. Piloto en Florida (USA); MVP a mediados de f
 ## 2. Antes de escribir código: lee esto
 
 - **`docs/flujo.md`** describe el flujo completo de un pedido: quién habla con quién, en qué sentido, y qué está hecho y qué no.
-- **`docs/decisiones/`** es la memoria técnica del proyecto. Cada decisión (D-001…D-147+) explica qué, dónde, por qué y **qué tocar si cambia el requisito**.
+- **`docs/decisiones/`** es la memoria técnica del proyecto. Cada decisión (D-001…D-148+) explica qué, dónde, por qué y **qué tocar si cambia el requisito**.
   - Antes de cambiar algo, busca su decisión: `grep -rn "D-0" docs/decisiones` o busca por nombre de archivo.
   - Empieza por `README.md`, que tiene el índice, y luego el archivo del área que vas a tocar.
 - **`packages/edge-protocol/PROTOCOL.md`** describe cómo hablan la API y el conector de la tienda.
@@ -50,12 +50,13 @@ packages/
   storage/          S3: configuración, rutas de los archivos y URLs firmadas (API y worker).
 docs/decisiones/    Registro de decisiones (obligatorio, ver §8).
 docs/flujo.md       Flujo completo de un pedido, paso a paso.
+docs/entorno-local.md   Guía para levantar todo en tu máquina y probar el conector (D-148).
 docker/, docker-compose.yml   Backend local completo: Postgres, S3 (RustFS), API, doc-worker (D-072).
 ```
 
 ## 4. Comandos
 
-Requisitos: Node ≥ 22.18, pnpm 12 y Docker Desktop (solo para arrancar el sistema, no para los tests).
+Requisitos: Node ≥ 22.18, pnpm 12 y Docker Desktop (solo para arrancar el sistema, no para los tests). La guía paso a paso, con problemas frecuentes, está en `docs/entorno-local.md`.
 
 ```powershell
 pnpm install                                   # también genera el cliente de Prisma (postinstall)
@@ -206,7 +207,7 @@ Para el admin (`docs/decisiones/admin.md`), con `Authorization: Bearer fake-admi
 
 Antes del primer despliegue real: `docs/antes-de-produccion.md`.
 
-Para el conector (`packages/edge-protocol/PROTOCOL.md`, §7 para local): `POST /agent/v1/pair` y el WebSocket `/agent/v1`. Está por definir si el conector vive en este repo o en uno propio. Mientras esté aparte, se clona este repo al lado del suyo: el protocolo se lee aquí, sin modificarlo, y el backend local se levanta desde aquí (§4).
+Para el conector (`packages/edge-protocol/PROTOCOL.md`, §7 para local): `POST /agent/v1/pair` y el WebSocket `/agent/v1`. Está por definir si el conector vive en este repo o en uno propio. Mientras esté aparte, se clona este repo al lado del suyo: el protocolo se lee aquí, sin modificarlo, y el backend local se levanta desde aquí. Cómo emparejarlo, vincular una impresora y mandarle trabajos sin checkout (`apps/api/scripts/dev-order.ts`): `docs/entorno-local.md` §4.
 
 ## 7. Git
 
