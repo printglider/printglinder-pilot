@@ -15,7 +15,10 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { formatCents, formatDateTime } from '@/lib/format';
 import { orderPath } from '@/lib/routes';
 import { useAdminOrders } from '../orders/use-order';
+import { useAgents } from '../connectors/use-agents';
+import { usePrinters } from '../printers/use-printers';
 import { useShop } from '../shops/shop-context';
+import { connectorsPath, printersPath } from '@/lib/routes';
 import { ATTENTION_SECTIONS, attentionOrderIds, attentionTotal, useAttention } from './use-attention';
 
 const SECTION_TEXT: Record<(typeof ATTENTION_SECTIONS)[number], { title: string; help: string }> = {
@@ -48,10 +51,9 @@ export function AttentionPage() {
 
   return (
     <div className="grid gap-6">
-      <PageHeader
-        title="Needs attention"
-        description="Orders a person must look at. This page refreshes by itself every 30 seconds."
-      />
+      <PageHeader title="Dashboard" description="How your shop is doing right now. This page refreshes by itself every 30 seconds." />
+      <ShopSummary tenantId={tenantId} pending={attention.data ? attentionTotal(attention.data) : null} />
+      <h2 className="text-lg font-semibold tracking-tight">Needs attention</h2>
       {attention.isError && !attention.data ? <ErrorAlert error={attention.error} onRetry={() => void attention.refetch()} /> : null}
       {attention.isPending ? <PageSkeleton rows={2} /> : null}
       {attention.data ? <AttentionSections report={attention.data} tenantId={tenantId} /> : null}
@@ -146,5 +148,55 @@ function OrderRow({ tenantId, orderId, query }: { tenantId: string; orderId: str
       <TableCell className="text-muted-foreground">{formatDateTime(order.createdAt)}</TableCell>
       <TableCell className="text-right">{open}</TableCell>
     </TableRow>
+  );
+}
+
+/** Pilot: the three numbers a shop owner checks first, each linking to where it is fixed. */
+function ShopSummary({ tenantId, pending }: { tenantId: string; pending: number | null }) {
+  const printers = usePrinters(tenantId);
+  const agents = useAgents(tenantId);
+  const taking = printers.data?.filter((p) => p.linked && p.enabled && p.status !== 'OFFLINE' && p.status !== 'ERROR').length;
+  const paired = agents.data?.filter((a) => a.status === 'PAIRED') ?? [];
+  const online = paired.filter((a) => a.online).length;
+  const tiles = [
+    {
+      label: 'Printers taking orders',
+      value: printers.data ? `${taking} of ${printers.data.length}` : '…',
+      good: printers.data ? taking === printers.data.length && printers.data.length > 0 : null,
+      href: printersPath(tenantId),
+    },
+    {
+      label: 'Connectors online',
+      value: agents.data ? `${online} of ${paired.length}` : '…',
+      good: agents.data ? paired.length > 0 && online === paired.length : null,
+      href: connectorsPath(tenantId),
+    },
+    { label: 'Orders needing a person', value: pending === null ? '…' : String(pending), good: pending === null ? null : pending === 0, href: null },
+  ];
+  return (
+    <div className="grid gap-4 sm:grid-cols-3">
+      {tiles.map((t) => {
+        const body = (
+          <Card className="h-full">
+            <CardContent className="grid gap-1">
+              <span className="text-muted-foreground text-sm">{t.label}</span>
+              <span className="flex items-center gap-2 text-3xl font-semibold tabular-nums">
+                {t.value}
+                {t.good === null ? null : (
+                  <span className={t.good ? 'size-2.5 rounded-full bg-emerald-500' : 'size-2.5 rounded-full bg-amber-500'} aria-hidden />
+                )}
+              </span>
+            </CardContent>
+          </Card>
+        );
+        return t.href ? (
+          <Link key={t.label} href={t.href} className="hover:opacity-90">
+            {body}
+          </Link>
+        ) : (
+          <div key={t.label}>{body}</div>
+        );
+      })}
+    </div>
   );
 }

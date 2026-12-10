@@ -14,6 +14,7 @@ import { NumberField, SelectField, SwitchField, TextField } from '@/components/a
 import { PageSkeleton } from '@/components/app/loading';
 import { OWNER_ONLY_TEXT, OwnerOnly } from '@/components/app/owner-only';
 import { PageHeader } from '@/components/app/page-header';
+import { StepSection } from '@/components/app/step-section';
 import { PrinterStatusBadge } from '@/components/app/status-badges';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -73,13 +74,21 @@ export function PrinterPage({ printerId }: { printerId: string }) {
         }
         description={statusReasonsText(data.statusReasons)}
       />
-      <DeviceCard printer={data} />
-      <TestPageCard printer={data} ready={!reason && data.status !== 'OFFLINE' && data.status !== 'ERROR'} />
-      <div className="grid items-start gap-6 lg:grid-cols-2">
+      <StepSection step={1} title="Printer settings" description="Name, brand and limits: how customers and your staff identify it.">
         <GeneralCard printer={data} />
+      </StepSection>
+      <StepSection step={2} title="Connection" description="The device on your network this printer sends jobs to, through the location's connector.">
+        <DeviceCard printer={data} />
+      </StepSection>
+      <StepSection step={3} title="Print and copy prices" description="What a page costs, by paper size and color.">
+        <PricesCard printer={data} />
+      </StepSection>
+      <StepSection step={4} title="QR sticker" description="Print it and stick it on the printer. Customers scan it to print.">
         <QrCard printer={data} />
-      </div>
-      <PricesCard printer={data} />
+      </StepSection>
+      <StepSection step={5} title="Test the whole flow" description="Send one page from here to the printer to check everything works.">
+        <TestPageCard printer={data} ready={!reason && data.status !== 'OFFLINE' && data.status !== 'ERROR'} />
+      </StepSection>
     </div>
   );
 }

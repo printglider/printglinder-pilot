@@ -73,6 +73,7 @@ export function ConnectorsPage() {
         }
       />
       <PairingCodeDialog pairing={pairing} onClose={() => setPairing(null)} />
+      <SetupGuide />
       {agents.isPending ? <PageSkeleton rows={1} /> : null}
       {agents.isError ? <ErrorAlert error={agents.error} onRetry={() => void agents.refetch()} /> : null}
       {agents.data ? (
@@ -227,5 +228,34 @@ function FindPrintersButton({ agent }: { agent: AgentResponse }) {
         </Button>
       )}
     </OwnerOnly>
+  );
+}
+
+/** Pilot: the five steps to get a location printing, in order, like an onboarding checklist. */
+function SetupGuide() {
+  const steps = [
+    { title: 'Download', text: 'Use "Download for Windows" (or Linux) on the PC of the shop that stays on.' },
+    { title: 'Add connector', text: 'Press "Add connector", pick the location and copy the 8-letter pairing code. It lasts 15 minutes.' },
+    { title: 'Install', text: 'Open the installer on that PC and paste the code. The connector starts with Windows and reconnects by itself.' },
+    { title: 'Find printers', text: 'When it shows Online, press "Find printers" and link each printer you want to use.' },
+    { title: 'Test', text: 'Open the printer in Locations & Printers and press "Print test page".' },
+  ];
+  return (
+    <Card>
+      <CardContent className="grid gap-4">
+        <p className="text-sm font-semibold">Set up a location in 5 steps</p>
+        <ol className="grid gap-4 sm:grid-cols-5">
+          {steps.map((step, i) => (
+            <li key={step.title} className="grid content-start gap-1">
+              <span className="flex items-center gap-2 text-sm font-medium">
+                <span className="bg-primary text-primary-foreground grid size-6 place-items-center rounded-full text-xs font-semibold">{i + 1}</span>
+                {step.title}
+              </span>
+              <span className="text-muted-foreground text-xs">{step.text}</span>
+            </li>
+          ))}
+        </ol>
+      </CardContent>
+    </Card>
   );
 }

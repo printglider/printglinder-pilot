@@ -4,7 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { PrinterCreateBody } from '@selfprint/api-contract';
 import { DEFAULT_PRINT_LIMITS, SHOP_SETTING_BOUNDS } from '@selfprint/domain';
 import { useMutation } from '@tanstack/react-query';
-import { PlusIcon } from 'lucide-react';
+import { DownloadIcon, MapPinIcon, PlusIcon, PrinterIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -18,15 +18,14 @@ import { PageHeader } from '@/components/app/page-header';
 import { PrinterStatusBadge } from '@/components/app/status-badges';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Form } from '@/components/ui/form';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useApi } from '@/lib/api/api-provider';
 import { errorText } from '@/lib/api/error-messages';
 import { FORM_ZOD_OPTIONS } from '@/lib/forms';
 import { VENDOR_LABEL } from '@/lib/labels';
-import { printerPath } from '@/lib/routes';
+import { printerPath, settingsPath } from '@/lib/routes';
 import { useLocations } from '../settings/use-locations';
 import { useShop } from '../shops/shop-context';
 import { notTakingOrdersReason, savePrinterError } from './printer-rules';
@@ -37,82 +36,111 @@ export const VENDOR_OPTIONS = Object.entries(VENDOR_LABEL).map(([value, label]) 
 export function PrintersPage() {
   const { tenantId } = useShop();
   const printers = usePrinters(tenantId);
+  const locations = useLocations(tenantId);
+
+  // One card per location, like "Location #1" in a shop admin: its connector downloads and its printers.
+  const groups = (locations.data ?? []).map((location) => ({
+    location,
+    printers: (printers.data ?? []).filter((printer) => printer.location.id === location.id),
+  }));
 
   return (
     <div className="grid gap-6">
       <PageHeader
-        title="Printers"
-        description="Each printer has its own QR sticker and prices. It takes orders when it's linked to a device, enabled and online."
+        title="Locations & Printers"
+        description="Each location has its connector and its printers. A printer takes orders when it's linked to a device, enabled and online."
         actions={
-          <OwnerOnly>
-            {(allowed) =>
-              allowed ? (
-                <AddPrinterDialog />
-              ) : (
-                <Button disabled>
-                  <PlusIcon />
-                  Add printer
-                </Button>
-              )
-            }
-          </OwnerOnly>
+          <>
+            <Button asChild variant="outline">
+              <Link href={settingsPath(tenantId)}>
+                <MapPinIcon />
+                Add or edit locations
+              </Link>
+            </Button>
+            <OwnerOnly>
+              {(allowed) =>
+                allowed ? (
+                  <AddPrinterDialog />
+                ) : (
+                  <Button disabled>
+                    <PlusIcon />
+                    Add printer
+                  </Button>
+                )
+              }
+            </OwnerOnly>
+          </>
         }
       />
-      {printers.isPending ? <PageSkeleton rows={1} /> : null}
+      {printers.isPending || locations.isPending ? <PageSkeleton rows={1} /> : null}
       {printers.isError ? <ErrorAlert error={printers.error} onRetry={() => void printers.refetch()} /> : null}
-      {printers.data ? (
-        <Card>
-          <CardContent>
-            {printers.data.length === 0 ? (
-              <p className="text-muted-foreground text-sm">No printers yet.</p>
-            ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Name</TableHead>
-                    <TableHead>Location</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Orders</TableHead>
-                    <TableHead>
-                      <span className="sr-only">Open</span>
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {printers.data.map((printer) => {
-                    const reason = notTakingOrdersReason(printer);
-                    return (
-                      <TableRow key={printer.id}>
-                        <TableCell>
-                          <div className="grid">
-                            <span className="font-medium">{printer.name}</span>
-                            <span className="text-muted-foreground text-xs">
-                              {VENDOR_LABEL[printer.vendor]}
-                              {printer.model ? ` ${printer.model}` : ''}
+      {locations.isError ? <ErrorAlert error={locations.error} onRetry={() => void locations.refetch()} /> : null}
+      {printers.data && locations.data
+        ? groups.map(({ location, printers: list }) => (
+            <Card key={location.id}>
+              <CardHeader className="flex flex-wrap items-start justify-between gap-3 border-b">
+                <div className="grid gap-1">
+                  <CardTitle className="flex items-center gap-2 text-lg">
+                    <MapPinIcon className="text-primary size-4" aria-hidden />
+                    {location.name}
+                  </CardTitle>
+                  <CardDescription>
+                    {list.length === 1 ? '1 printer' : `${list.length} printers`}. Install the connector on a PC of this location.
+                  </CardDescription>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button asChild variant="outline" size="sm">
+                    <a href="/downloads/printglider-edge-connector-x86_64.msi" download>
+                      <DownloadIcon />
+                      Connector for Windows
+                    </a>
+                  </Button>
+                  <Button asChild variant="outline" size="sm">
+                    <a href="/downloads/printglider-edge-connector-linux-x86_64.tar.gz" download>
+                      <DownloadIcon />
+                      Linux
+                    </a>
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent>
+                {list.length === 0 ? (
+                  <p className="text-muted-foreground text-sm">No printers in this location yet.</p>
+                ) : (
+                  <ul className="divide-y">
+                    {list.map((printer) => {
+                      const reason = notTakingOrdersReason(printer);
+                      return (
+                        <li key={printer.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                          <div className="flex items-center gap-3">
+                            <span className="bg-primary/10 text-primary grid size-10 place-items-center rounded-lg">
+                              <PrinterIcon className="size-5" aria-hidden />
                             </span>
+                            <div className="grid">
+                              <span className="font-medium">{printer.name}</span>
+                              <span className="text-muted-foreground text-xs">
+                                {VENDOR_LABEL[printer.vendor]}
+                                {printer.model ? ` ${printer.model}` : ''}
+                                {printer.ippUri ? '' : ' · not linked to a device'}
+                              </span>
+                            </div>
                           </div>
-                        </TableCell>
-                        <TableCell>{printer.location.name}</TableCell>
-                        <TableCell>
-                          <PrinterStatusBadge status={printer.status} />
-                        </TableCell>
-                        <TableCell>
-                          {reason ? <Badge variant="secondary">{reason}</Badge> : <Badge variant="success">Taking orders</Badge>}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <Button asChild variant="outline" size="sm">
-                            <Link href={printerPath(tenantId, printer.id)}>Open</Link>
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            )}
-          </CardContent>
-        </Card>
-      ) : null}
+                          <div className="flex flex-wrap items-center gap-2">
+                            <PrinterStatusBadge status={printer.status} />
+                            {reason ? <Badge variant="secondary">{reason}</Badge> : <Badge variant="success">Taking orders</Badge>}
+                            <Button asChild variant="outline" size="sm">
+                              <Link href={printerPath(tenantId, printer.id)}>Edit</Link>
+                            </Button>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </CardContent>
+            </Card>
+          ))
+        : null}
     </div>
   );
 }

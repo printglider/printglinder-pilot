@@ -1,11 +1,11 @@
 'use client';
 
 import type { AdminMeResponse } from '@selfprint/api-contract';
-import { BellIcon, CableIcon, ChevronsUpDownIcon, LogOutIcon, PrinterIcon, SettingsIcon, type LucideIcon } from 'lucide-react';
+import { CableIcon, LayoutDashboardIcon, ChevronsUpDownIcon, LogOutIcon, PrinterIcon, SettingsIcon, type LucideIcon } from 'lucide-react';
 import type { Route } from 'next';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useMemo, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { CenteredCard } from '@/components/app/centered-card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -21,6 +21,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAdminSession } from '@/lib/auth';
+import { API_URL } from '@/lib/config';
 import { ROLE_LABEL } from '@/lib/labels';
 import { connectorsPath, printersPath, settingsPath, shopPath } from '@/lib/routes';
 import { cn } from '@/lib/utils';
@@ -90,20 +91,25 @@ function AppFrame({ me, shop, children }: { me: AdminMeResponse; shop: CurrentSh
   const pending = attention.data ? attentionTotal(attention.data) : 0;
 
   const items: NavItem[] = [
-    { href: shopPath(shop.tenantId), label: 'Needs attention', icon: BellIcon, exact: true },
-    { href: printersPath(shop.tenantId), label: 'Printers', icon: PrinterIcon },
+    { href: shopPath(shop.tenantId), label: 'Dashboard', icon: LayoutDashboardIcon, exact: true },
+    { href: printersPath(shop.tenantId), label: 'Locations & Printers', icon: PrinterIcon },
     { href: connectorsPath(shop.tenantId), label: 'Connectors', icon: CableIcon },
-    { href: settingsPath(shop.tenantId), label: 'Settings', icon: SettingsIcon },
+    { href: settingsPath(shop.tenantId), label: 'Company profile', icon: SettingsIcon },
   ];
   const isActive = (item: NavItem) =>
     item.exact ? pathname === item.href || pathname.startsWith(`${item.href}/orders`) : pathname.startsWith(item.href);
 
   return (
-    <div className="min-h-dvh md:grid md:grid-cols-[15rem_1fr]">
-      <aside className="bg-sidebar text-sidebar-foreground border-sidebar-border border-b md:sticky md:top-0 md:h-dvh md:border-r md:border-b-0 print:hidden">
-        <div className="flex items-center justify-between gap-2 p-3 md:block md:space-y-4">
+    <div className="min-h-dvh md:grid md:grid-cols-[16rem_1fr]">
+      <aside className="bg-sidebar text-sidebar-foreground border-sidebar-border flex flex-col border-b md:sticky md:top-0 md:h-dvh md:border-r md:border-b-0 print:hidden">
+        <div className="flex items-center gap-2 px-5 pt-5 pb-3">
+          <span className="bg-sidebar-primary text-sidebar-primary-foreground grid size-8 place-items-center rounded-lg">
+            <PrinterIcon className="size-4" aria-hidden />
+          </span>
+          <span className="text-lg font-semibold tracking-tight">PrintGlider</span>
+        </div>
+        <div className="px-3 pb-3">
           <ShopSwitcher me={me} shop={shop} />
-          <AccountMenu email={me.user.email} />
         </div>
         <nav aria-label="Shop" className="flex gap-1 overflow-x-auto px-3 pb-3 md:grid md:overflow-visible">
           {items.map((item) => (
@@ -112,8 +118,8 @@ function AppFrame({ me, shop, children }: { me: AdminMeResponse; shop: CurrentSh
               href={item.href}
               aria-current={isActive(item) ? 'page' : undefined}
               className={cn(
-                'hover:bg-sidebar-accent flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-sm font-medium',
-                isActive(item) && 'bg-sidebar-accent text-sidebar-accent-foreground',
+                'hover:bg-sidebar-accent flex shrink-0 items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium opacity-85 hover:opacity-100',
+                isActive(item) && 'bg-sidebar-accent text-sidebar-accent-foreground border-sidebar-primary border-l-4 opacity-100',
               )}
             >
               <item.icon className="size-4" aria-hidden />
@@ -126,8 +132,39 @@ function AppFrame({ me, shop, children }: { me: AdminMeResponse; shop: CurrentSh
             </Link>
           ))}
         </nav>
+        <div className="border-sidebar-border mt-auto grid gap-3 border-t p-4 text-xs">
+          <SystemStatus />
+          <AccountMenu email={me.user.email} />
+        </div>
       </aside>
       <main className="mx-auto w-full max-w-6xl p-4 md:p-8">{children}</main>
+    </div>
+  );
+}
+
+/** Pilot: "Having problems? System status", like the footer of a shop admin. Green when the API answers /health. */
+function SystemStatus() {
+  const [up, setUp] = useState<boolean | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const check = () =>
+      fetch(`${API_URL}/health`)
+        .then((r) => alive && setUp(r.ok))
+        .catch(() => alive && setUp(false));
+    void check();
+    const timer = setInterval(check, 60_000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, []);
+  return (
+    <div className="grid gap-1">
+      <span className="opacity-70">Having problems?</span>
+      <span className="flex items-center gap-2 font-medium">
+        <span className={cn('size-2 rounded-full', up === null ? 'bg-gray-400' : up ? 'bg-emerald-400' : 'bg-red-500')} aria-hidden />
+        System status: {up === null ? 'checking…' : up ? 'all systems working' : 'not answering'}
+      </span>
     </div>
   );
 }
@@ -137,17 +174,17 @@ function ShopSwitcher({ me, shop }: { me: AdminMeResponse; shop: CurrentShop }) 
   const heading = (
     <span className="grid text-left">
       <span className="truncate text-sm font-semibold">{shop.name}</span>
-      <span className="text-muted-foreground text-xs">{ROLE_LABEL[shop.role]}</span>
+      <span className="text-xs opacity-70">{ROLE_LABEL[shop.role]}</span>
     </span>
   );
-  if (me.tenants.length < 2) return <div className="px-1">{heading}</div>;
+  if (me.tenants.length < 2) return <div className="bg-sidebar-accent rounded-md px-3 py-2">{heading}</div>;
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" className="h-auto w-full justify-between gap-2 px-2 py-1.5" aria-label="Switch shop">
+        <Button variant="ghost" className="hover:bg-sidebar-accent hover:text-sidebar-accent-foreground h-auto w-full justify-between gap-2 px-2 py-1.5" aria-label="Switch shop">
           {heading}
-          <ChevronsUpDownIcon className="text-muted-foreground" />
+          <ChevronsUpDownIcon className="opacity-70" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-60">
@@ -169,7 +206,7 @@ function AccountMenu({ email }: { email: string }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="sm" className="text-muted-foreground max-w-full justify-start truncate px-2">
+        <Button variant="ghost" size="sm" className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground max-w-full justify-start truncate px-2 opacity-80">
           {email}
         </Button>
       </DropdownMenuTrigger>
