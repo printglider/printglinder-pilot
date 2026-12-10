@@ -24,6 +24,12 @@ type ShopStatus = ShopResponse['status'];
 
 export const ROLE_LABEL: Record<AdminRole, string> = { OWNER: 'Owner', STAFF: 'Staff' };
 
+/** What each role may do, said to the person who has it (D-115). */
+export const ROLE_ACCESS_TEXT: Record<AdminRole, string> = {
+  OWNER: 'Owner: you can change the setup. Staff can see everything and decide about orders.',
+  STAFF: 'Staff: you can see everything and decide about orders. Only the owner changes the setup.',
+};
+
 export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
   DRAFT: 'Started',
   PROCESSING: 'Checking file',
@@ -72,9 +78,24 @@ export const AGENT_STATUS_LABEL: Record<AgentStatus, string> = {
 
 export const VENDOR_LABEL: Record<Vendor, string> = { KYOCERA: 'Kyocera', KONICA_MINOLTA: 'Konica Minolta', OTHER: 'Other' };
 
+/** The brands as select options, in the order of VENDOR_LABEL. */
+export const VENDOR_OPTIONS = (Object.keys(VENDOR_LABEL) as Vendor[]).map((value) => ({ value, label: VENDOR_LABEL[value] }));
+
 export const PAPER_SIZE_LABEL: Record<PaperSize, string> = { LETTER: 'Letter', LEGAL: 'Legal', TABLOID: 'Tabloid' };
 
+/** The paper sizes in inches, width by height: for the price list and the paper drawn at true relative scale. */
+export const PAPER_SIZE_INCHES: Record<PaperSize, { readonly width: number; readonly height: number }> = {
+  LETTER: { width: 8.5, height: 11 },
+  LEGAL: { width: 8.5, height: 14 },
+  TABLOID: { width: 11, height: 17 },
+};
+
+export const paperSizeInches = (size: PaperSize) => `${PAPER_SIZE_INCHES[size].width} × ${PAPER_SIZE_INCHES[size].height} in`;
+
 export const COLOR_MODE_LABEL: Record<ColorMode, string> = { BW: 'Black & white', COLOR: 'Color' };
+
+/** The same, where space is short: price columns. */
+export const COLOR_MODE_SHORT_LABEL: Record<ColorMode, string> = { BW: 'B&W', COLOR: 'Color' };
 
 export const DISCOVERY_STATUS_LABEL: Record<DiscoveryStatus, string> = { PENDING: 'Searching', DONE: 'Done', EXPIRED: 'No answer' };
 

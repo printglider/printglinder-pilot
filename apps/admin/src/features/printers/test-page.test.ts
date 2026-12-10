@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { testPagePdf } from './test-page-card';
+import { testPagePdf } from './test-page';
 
 const text = (pdf: Uint8Array) => Array.from(pdf, (c) => String.fromCharCode(c)).join('');
 const sheet = { printer: 'Front desk', shop: 'Sunshine Prints - Brickell', code: 'K7P2QM', when: 'Thu, 10 Dec 2026 16:00:00 GMT' };

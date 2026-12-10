@@ -13,7 +13,7 @@ export function Providers({ children }: { children: ReactNode }) {
       <ApiProvider>
         <TooltipProvider>
           {children}
-          <Toaster position="top-center" richColors closeButton />
+          <Toaster position="bottom-right" richColors closeButton />
         </TooltipProvider>
       </ApiProvider>
     </AuthProvider>

@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
-import { AttentionPage } from '@/features/attention/attention-page';
+import { OverviewPage } from '@/features/attention/overview-page';
 
-export const metadata: Metadata = { title: 'Dashboard' };
+export const metadata: Metadata = { title: 'Overview' };
 
 export default function ShopHomePage() {
-  return <AttentionPage />;
+  return <OverviewPage />;
 }

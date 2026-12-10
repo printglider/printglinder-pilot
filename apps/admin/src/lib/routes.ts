@@ -9,6 +9,7 @@ const id = encodeURIComponent;
 
 export const shopPath = (tenantId: string) => `/shops/${id(tenantId)}` as Route;
 export const orderPath = (tenantId: string, orderId: string) => `/shops/${id(tenantId)}/orders/${id(orderId)}` as Route;
+export const historyPath = (tenantId: string) => `/shops/${id(tenantId)}/history` as Route;
 export const printersPath = (tenantId: string) => `/shops/${id(tenantId)}/printers` as Route;
 export const printerPath = (tenantId: string, printerId: string) => `/shops/${id(tenantId)}/printers/${id(printerId)}` as Route;
 export const connectorsPath = (tenantId: string) => `/shops/${id(tenantId)}/connectors` as Route;

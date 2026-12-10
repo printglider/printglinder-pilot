@@ -1,13 +1,14 @@
 'use client';
 
 import type { AdminMeResponse } from '@selfprint/api-contract';
-import { CableIcon, LayoutDashboardIcon, ChevronsUpDownIcon, LogOutIcon, PrinterIcon, SettingsIcon, type LucideIcon } from 'lucide-react';
+import { Building2Icon, ChevronsUpDownIcon, LogOutIcon, PlugIcon, PrinterIcon, ReceiptTextIcon, StoreIcon, type LucideIcon } from 'lucide-react';
 import type { Route } from 'next';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { CenteredCard } from '@/components/app/centered-card';
-import { Badge } from '@/components/ui/badge';
+import { CenteredPanel } from '@/components/app/centered-panel';
+import { StatusDot } from '@/components/app/status-dot';
+import { BrandMark } from '@/components/art/glyphs';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -23,9 +24,12 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useAdminSession } from '@/lib/auth';
 import { API_URL } from '@/lib/config';
 import { ROLE_LABEL } from '@/lib/labels';
-import { connectorsPath, printersPath, settingsPath, shopPath } from '@/lib/routes';
+import { connectorsPath, historyPath, printersPath, settingsPath, shopPath } from '@/lib/routes';
+import { useNow } from '@/lib/use-now';
 import { cn } from '@/lib/utils';
 import { attentionTotal, useAttention } from '../attention/use-attention';
+import { connectorsSummary } from '../connectors/connector-rules';
+import { useAgents } from '../connectors/use-agents';
 import { RequireSession } from './require-session';
 import { ShopContext, type CurrentShop } from './shop-context';
 import { MeError } from './shop-picker';
@@ -53,18 +57,18 @@ function ShopGate({ tenantId, children }: { tenantId: string; children: ReactNod
   if (me.isError) return <MeError error={me.error} onRetry={() => void me.refetch()} />;
   if (!me.data) {
     return (
-      <div className="grid min-h-dvh place-items-center p-8">
+      <div className="grid min-h-dvh place-items-center p-8" aria-busy="true">
         <Skeleton className="h-40 w-full max-w-3xl" />
       </div>
     );
   }
   if (!shop) {
     return (
-      <CenteredCard title="Shop not found" description="This shop doesn't exist or you don't have access to it.">
+      <CenteredPanel title="Shop not found" description="This shop doesn't exist or you don't have access to it.">
         <Button asChild variant="outline">
           <Link href="/">Back to your shops</Link>
         </Button>
-      </CenteredCard>
+      </CenteredPanel>
     );
   }
 
@@ -81,7 +85,7 @@ interface NavItem {
   readonly href: Route;
   readonly label: string;
   readonly icon: LucideIcon;
-  /** The home of the shop is only active on itself and on order pages, not on every nested page. */
+  /** The overview is only active on itself and on order pages, not on every nested page. */
   readonly exact?: boolean;
 }
 
@@ -91,60 +95,78 @@ function AppFrame({ me, shop, children }: { me: AdminMeResponse; shop: CurrentSh
   const pending = attention.data ? attentionTotal(attention.data) : 0;
 
   const items: NavItem[] = [
-    { href: shopPath(shop.tenantId), label: 'Dashboard', icon: LayoutDashboardIcon, exact: true },
-    { href: printersPath(shop.tenantId), label: 'Locations & Printers', icon: PrinterIcon },
-    { href: connectorsPath(shop.tenantId), label: 'Connectors', icon: CableIcon },
-    { href: settingsPath(shop.tenantId), label: 'Company profile', icon: SettingsIcon },
+    { href: shopPath(shop.tenantId), label: 'Overview', icon: StoreIcon, exact: true },
+    { href: historyPath(shop.tenantId), label: 'History', icon: ReceiptTextIcon },
+    { href: printersPath(shop.tenantId), label: 'Locations & printers', icon: PrinterIcon },
+    { href: connectorsPath(shop.tenantId), label: 'Connectors', icon: PlugIcon },
+    { href: settingsPath(shop.tenantId), label: 'Company profile', icon: Building2Icon },
   ];
   const isActive = (item: NavItem) =>
     item.exact ? pathname === item.href || pathname.startsWith(`${item.href}/orders`) : pathname.startsWith(item.href);
 
   return (
-    <div className="min-h-dvh md:grid md:grid-cols-[16rem_1fr]">
-      <aside className="bg-sidebar text-sidebar-foreground border-sidebar-border flex flex-col border-b md:sticky md:top-0 md:h-dvh md:border-r md:border-b-0 print:hidden">
-        <div className="flex items-center gap-2 px-5 pt-5 pb-3">
-          <span className="bg-sidebar-primary text-sidebar-primary-foreground grid size-8 place-items-center rounded-lg font-mono text-xs font-bold" aria-hidden>
-            PG
-          </span>
-          <span className="text-lg font-semibold tracking-tight">PrintGlider</span>
+    <div className="min-h-dvh md:grid md:grid-cols-[232px_minmax(0,1fr)]">
+      <aside className="bg-sidebar text-sidebar-foreground flex flex-col gap-5 px-3 pt-5 pb-4 md:sticky md:top-0 md:h-dvh md:gap-[22px] print:hidden">
+        <div className="flex items-center gap-2.5 px-2">
+          <BrandMark />
+          <span className="title text-lg text-white">PrintGlider</span>
         </div>
-        <div className="px-3 pb-3">
-          <ShopSwitcher me={me} shop={shop} />
-        </div>
-        <nav aria-label="Shop" className="flex gap-1 overflow-x-auto px-3 pb-3 md:grid md:overflow-visible">
+        <ShopSwitcher me={me} shop={shop} />
+        <nav aria-label="Shop" className="-mx-1 flex gap-0.5 overflow-x-auto px-1 md:mx-0 md:flex-col md:overflow-visible md:px-0">
           {items.map((item) => (
             <Link
               key={item.href}
               href={item.href}
               aria-current={isActive(item) ? 'page' : undefined}
               className={cn(
-                'hover:bg-sidebar-accent flex shrink-0 items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium opacity-85 hover:opacity-100',
-                isActive(item) && 'bg-sidebar-accent text-sidebar-accent-foreground border-sidebar-ring border-l-4 opacity-100',
+                'group hover:bg-sidebar-hover flex min-h-11 shrink-0 items-center gap-3 rounded-lg px-3 font-medium transition-colors hover:text-white',
+                'aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-semibold aria-[current=page]:text-white',
               )}
             >
-              <item.icon className="size-4" aria-hidden />
-              {item.label}
+              <item.icon className="group-aria-[current=page]:text-sidebar-primary size-5" strokeWidth={1.8} aria-hidden />
+              <span className="whitespace-nowrap">{item.label}</span>
               {item.exact && pending > 0 ? (
-                <Badge variant="destructive" className="ml-auto" aria-label={`${pending} items`}>
+                <span
+                  className="bg-attention text-foreground ml-auto inline-flex h-[22px] min-w-6 items-center justify-center rounded-full px-[7px] text-[13px] font-bold"
+                  aria-label={`${pending} ${pending === 1 ? 'needs' : 'need'} you`}
+                >
                   {pending}
-                </Badge>
+                </span>
               ) : null}
             </Link>
           ))}
         </nav>
-        <div className="border-sidebar-border mt-auto grid gap-3 border-t p-4 text-xs">
+        <div className="border-sidebar-border mt-auto grid gap-1 border-t px-2 pt-2.5 text-[13px]">
+          <ConnectorsStatus tenantId={shop.tenantId} />
           <SystemStatus />
           <AccountMenu email={me.user.email} />
         </div>
       </aside>
-      <main className="mx-auto w-full max-w-6xl p-4 md:p-8">{children}</main>
+      <main className="mx-auto flex w-full max-w-[1440px] min-w-0 flex-col gap-7 px-4 pt-6 pb-12 md:px-10 md:pt-8">{children}</main>
     </div>
   );
 }
 
-/** Pilot: "Having problems? System status", like the footer of a shop admin. Green when the API answers /health. */
+/** The connectors in one line at the foot of the menu, a link to their page: what makes orders print. */
+function ConnectorsStatus({ tenantId }: { tenantId: string }) {
+  const agents = useAgents(tenantId);
+  const now = useNow(30_000);
+  if (!agents.data) return null;
+  const summary = connectorsSummary(agents.data, now);
+  return (
+    <Link href={connectorsPath(tenantId)} className="flex min-h-11 items-center gap-2 transition-colors hover:text-white">
+      <StatusDot tone={summary.tone} live={summary.tone === 'ok'} />
+      <span>{summary.text}</span>
+    </Link>
+  );
+}
+
+/**
+ * Pilot: whether PrintGlider itself answers (/health, every minute). Silent while it does: the menu only speaks up
+ * when the problem is not the shop's.
+ */
 function SystemStatus() {
-  const [up, setUp] = useState<boolean | null>(null);
+  const [up, setUp] = useState(true);
   useEffect(() => {
     let alive = true;
     const check = () =>
@@ -158,33 +180,31 @@ function SystemStatus() {
       clearInterval(timer);
     };
   }, []);
+  if (up) return null;
   return (
-    <div className="grid gap-1">
-      <span className="opacity-70">Having problems?</span>
-      <span className="flex items-center gap-2 font-medium">
-        <span className={cn('size-2 rounded-full', up === null ? 'bg-gray-400' : up ? 'bg-emerald-400' : 'bg-red-500')} aria-hidden />
-        System status: {up === null ? 'checking…' : up ? 'all systems working' : 'not answering'}
-      </span>
-    </div>
+    <p role="status" className="flex min-h-11 items-center gap-2 text-white">
+      <StatusDot tone="bad" />
+      PrintGlider isn&apos;t answering. Retrying…
+    </p>
   );
 }
 
 function ShopSwitcher({ me, shop }: { me: AdminMeResponse; shop: CurrentShop }) {
   const router = useRouter();
   const heading = (
-    <span className="grid text-left">
-      <span className="truncate text-sm font-semibold">{shop.name}</span>
-      <span className="text-xs opacity-70">{ROLE_LABEL[shop.role]}</span>
+    <span className="grid min-w-0 text-left">
+      <span className="truncate text-sm font-semibold text-white">{shop.name}</span>
+      <span className="text-sidebar-muted text-[13px] font-normal">{ROLE_LABEL[shop.role]}</span>
     </span>
   );
-  if (me.tenants.length < 2) return <div className="bg-sidebar-accent rounded-md px-3 py-2">{heading}</div>;
+  if (me.tenants.length < 2) return <div className="px-2">{heading}</div>;
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" className="hover:bg-sidebar-accent hover:text-sidebar-accent-foreground h-auto w-full justify-between gap-2 px-2 py-1.5" aria-label="Switch shop">
+        <Button variant="ghost" className="hover:bg-sidebar-hover h-auto w-full justify-between gap-2 px-2 py-1.5" aria-label="Switch shop">
           {heading}
-          <ChevronsUpDownIcon className="opacity-70" />
+          <ChevronsUpDownIcon className="text-sidebar-muted" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-60">
@@ -206,11 +226,14 @@ function AccountMenu({ email }: { email: string }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="sm" className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground max-w-full justify-start truncate px-2 opacity-80">
-          {email}
-        </Button>
+        <button type="button" className="flex min-h-11 w-full min-w-0 items-center gap-2.5 rounded-lg text-left transition-colors hover:text-white">
+          <span aria-hidden className="bg-sidebar-accent grid size-7 shrink-0 place-items-center rounded-full font-semibold text-white">
+            {email.slice(0, 1).toUpperCase()}
+          </span>
+          <span className="truncate">{email}</span>
+        </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start">
+      <DropdownMenuContent align="start" side="top">
         <DropdownMenuLabel className="text-muted-foreground font-normal">Signed in as {email}</DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={signOut}>

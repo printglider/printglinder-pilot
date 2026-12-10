@@ -9,9 +9,9 @@ import { isApiRequestError, type ApiErrorCode } from './client';
  */
 export const ERROR_TEXT = {
   unexpected: 'Something went wrong. Try again in a moment.',
-  network: "Can't reach Self Print. Check the internet connection and try again.",
+  network: "Can't reach PrintGlider. Check the internet connection and try again.",
   sessionExpired: 'Your session has ended. Sign in again.',
-  noAccount: "This login has no Self Print account. Ask your shop's owner to invite you.",
+  noAccount: "This login has no PrintGlider account. Ask your shop's owner to invite you.",
   shopNotFound: "This shop doesn't exist or you don't have access to it.",
   ownerOnly: "Only the shop's owner can do this.",
   validation: "Some fields aren't valid. Check them and try again.",

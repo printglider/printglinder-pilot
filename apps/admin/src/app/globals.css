@@ -16,20 +16,33 @@
   --color-sidebar-primary: var(--sidebar-primary);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar: var(--sidebar);
+  --color-sidebar-muted: var(--sidebar-muted);
+  --color-sidebar-hover: var(--sidebar-hover);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
+  --color-destructive-hover: var(--destructive-hover);
   --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
   --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-idle: var(--idle);
+  --color-attention: var(--attention);
+  --color-hairline: var(--hairline);
+  --color-row-hover: var(--row-hover);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
+  --color-ink-soft: var(--ink-soft);
   --color-muted: var(--muted);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-secondary: var(--secondary);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-soft: var(--primary-soft);
+  --color-primary-strong: var(--primary-strong);
   --color-popover-foreground: var(--popover-foreground);
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
@@ -40,37 +53,53 @@
   --radius-xl: calc(var(--radius) + 4px);
 }
 
+/*
+ * «Papel y tinta», the admin's look: white ground, navy ink and menu, teal leads; amber and red only mark states.
+ * Sections are separated by hairlines, never by boxes or shadows. Text colours keep a contrast of 4.5:1 or more.
+ */
 :root {
-  /* PrintGlider palette: navy menu, teal accent (the first pilot design). */
-  --radius: 0.75rem;
-  --background: oklch(0.975 0.004 240);
-  --foreground: oklch(0.2 0.03 250);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.2 0.03 250);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.2 0.03 250);
-  --primary: oklch(0.52 0.12 200);
-  --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.96 0.008 240);
-  --secondary-foreground: oklch(0.25 0.04 250);
-  --muted: oklch(0.96 0.008 240);
-  --muted-foreground: oklch(0.5 0.03 250);
-  --accent: oklch(0.95 0.03 200);
-  --accent-foreground: oklch(0.4 0.1 200);
-  --destructive: oklch(0.55 0.2 25);
-  --warning: oklch(0.6 0.13 70);
-  --success: oklch(0.55 0.13 155);
-  --border: oklch(0.92 0.008 240);
-  --input: oklch(0.9 0.01 240);
-  --ring: oklch(0.62 0.11 200);
-  --sidebar: oklch(0.25 0.05 250);
-  --sidebar-foreground: oklch(0.93 0.01 250);
-  --sidebar-primary: oklch(0.72 0.12 195);
-  --sidebar-primary-foreground: oklch(0.2 0.04 250);
-  --sidebar-accent: oklch(0.33 0.06 250);
-  --sidebar-accent-foreground: oklch(0.99 0 0);
-  --sidebar-border: oklch(0.32 0.05 250);
-  --sidebar-ring: oklch(0.72 0.12 195);
+  --radius: 0.5rem;
+  --background: #ffffff;
+  --foreground: #0b1723;
+  --card: #ffffff;
+  --card-foreground: #0b1723;
+  --popover: #ffffff;
+  --popover-foreground: #0b1723;
+  --primary: #007c84;
+  --primary-foreground: #ffffff;
+  --primary-hover: #006970;
+  --primary-soft: #e6f4f5;
+  --primary-strong: #00565d;
+  --secondary: #f3f6f8;
+  --secondary-foreground: #0b1723;
+  --muted: #f3f6f8;
+  --muted-foreground: #576574;
+  --ink-soft: #3b4754;
+  --accent: #eef2f5;
+  --accent-foreground: #0b1723;
+  --destructive: #b71824;
+  --destructive-hover: #9c1420;
+  --warning: #d08a0e;
+  --warning-foreground: #8a5600;
+  --success: #14874e;
+  --success-foreground: #00713e;
+  --idle: #8995a1;
+  --attention: #f2b544;
+  --border: #e0e5e9;
+  --hairline: #eef1f4;
+  --row-hover: #f8fafb;
+  --input: #c9d2da;
+  --ring: #0099a0;
+  --sidebar: #0d2339;
+  --sidebar-foreground: #c9d3de;
+  --sidebar-muted: #a9b9ca;
+  --sidebar-primary: #16bbbc;
+  --sidebar-primary-foreground: #0d2339;
+  --sidebar-accent: #1b3753;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-hover: #132d47;
+  --sidebar-border: #1e354b;
+  --sidebar-ring: #16bbbc;
 }
 
 .dark {
@@ -129,36 +158,81 @@
   }
 }
 
-/* Pilot look: soft shadows, a faint dot texture, and no boxes inside boxes. */
-body {
-  background-image: radial-gradient(oklch(0.5 0.03 250 / 0.07) 1px, transparent 1px);
-  background-size: 18px 18px;
+/* Small motion that says something: a live connection, a sheet feeding, a code flipping in. */
+@theme {
+  --animate-live: live 2.4s ease-out infinite;
+  --animate-pop: pop 0.18s ease-out;
+  --animate-fill: fill 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-draw: draw 0.5s 0.1s ease-out both;
+  --animate-flow: flow 0.9s linear infinite;
+  --animate-flip: flip 0.55s cubic-bezier(0.3, 1.35, 0.5, 1) both;
+  --animate-feed: feed 2.4s cubic-bezier(0.4, 0, 0.2, 1) both;
+  --animate-tray: tray 3.6s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+  --animate-beat: beat 1s ease-in-out infinite;
+  --animate-blink: blink 1.2s ease-in-out infinite;
+
+  @keyframes live {
+    0% { box-shadow: 0 0 0 0 rgb(20 135 78 / 0.45); }
+    70% { box-shadow: 0 0 0 7px rgb(20 135 78 / 0); }
+    100% { box-shadow: 0 0 0 0 rgb(20 135 78 / 0); }
+  }
+  @keyframes pop {
+    from { opacity: 0; transform: translateY(6px) scale(0.98); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes fill {
+    from { transform: scaleX(0); }
+    to { transform: none; }
+  }
+  @keyframes draw {
+    from { stroke-dashoffset: 40; }
+    to { stroke-dashoffset: 0; }
+  }
+  @keyframes flow {
+    to { stroke-dashoffset: -10; }
+  }
+  @keyframes flip {
+    from { opacity: 0; transform: perspective(240px) rotateX(-90deg); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes feed {
+    from { transform: translateY(-90px); }
+    to { transform: none; }
+  }
+  @keyframes tray {
+    0% { transform: translateY(-48px); opacity: 1; }
+    55% { transform: none; opacity: 1; }
+    82% { transform: none; opacity: 1; }
+    100% { transform: none; opacity: 0; }
+  }
+  @keyframes beat {
+    50% { transform: scale(1.35); }
+  }
+  @keyframes blink {
+    50% { opacity: 0.25; }
+  }
 }
-aside.bg-sidebar {
-  background-image: linear-gradient(180deg, oklch(0.27 0.055 250), oklch(0.21 0.045 250));
+
+/* Titles: tight and heavy, so a page reads from its heading. */
+@utility title {
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
 }
-[data-slot='card'] {
-  border-color: transparent;
-  box-shadow: 0 1px 2px oklch(0.2 0.03 250 / 0.06), 0 6px 20px -8px oklch(0.2 0.03 250 / 0.14);
+
+/* A sheet of paper: white, a fine edge and the sheet under it. Price sheets and the QR sticker. */
+@utility paper-sheet {
+  background: var(--background);
+  box-shadow:
+    0 0 0 1px var(--border),
+    3px 4px 0 -1px var(--secondary);
 }
-[data-slot='step'] {
-  background: var(--card);
-  border-radius: calc(var(--radius) + 4px);
-  padding: 1.5rem;
-  box-shadow: 0 1px 2px oklch(0.2 0.03 250 / 0.06), 0 6px 20px -8px oklch(0.2 0.03 250 / 0.14);
-}
-[data-slot='step'] [data-slot='card'] {
-  box-shadow: none;
-  border: 0;
-  padding: 0;
-  background: transparent;
-}
-[data-slot='step'] [data-slot='card-header'],
-[data-slot='step'] [data-slot='card-content'],
-[data-slot='step'] [data-slot='card-footer'] {
-  padding-left: 0;
-  padding-right: 0;
-}
-[role='dialog'] {
-  box-shadow: 0 24px 60px -12px oklch(0.2 0.03 250 / 0.35);
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }

@@ -1,7 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { ERROR_TEXT } from '@/lib/api/error-messages';
 import {
-  notTakingOrdersReason,
+  matchesPrinterFilter,
+  notReadyNote,
+  priceOf,
+  priceSummary,
+  poweredOnText,
+  printerFilterCounts,
+  printerFromDevice,
+  printerModelText,
+  pricesNote,
+  printerReadiness,
+  printersByAttention,
+  readyForCustomers,
+  suggestedPrinterName,
+  vendorFromDevice,
   printerPathError,
   savePrinterError,
   statusReasonsText,
@@ -19,17 +32,6 @@ describe('takesOrders (D-131)', () => {
     expect(takesOrders({ linked: true, enabled: true, status: 'OFFLINE' })).toBe(false);
     expect(takesOrders({ linked: true, enabled: true, status: 'ERROR' })).toBe(false);
   });
-
-  it('says what to fix first', () => {
-    expect(notTakingOrdersReason({ linked: false, enabled: false, status: 'OFFLINE' })).toBe('Disabled');
-    expect(notTakingOrdersReason({ linked: false, enabled: true, status: 'OFFLINE' })).toBe('Not linked to a device');
-    expect(notTakingOrdersReason({ linked: true, enabled: true, status: 'ONLINE' })).toBeNull();
-  });
-
-  it("doesn't repeat the status badge beside it", () => {
-    expect(notTakingOrdersReason({ linked: true, enabled: true, status: 'OFFLINE' })).toBe('Not taking orders');
-    expect(notTakingOrdersReason({ linked: true, enabled: true, status: 'ERROR' })).toBe('Not taking orders');
-  });
 });
 
 describe('statusReasonsText', () => {
@@ -45,13 +47,13 @@ describe('statusReasonsText', () => {
     expect(statusReasonsText([])).toBeUndefined();
   });
 
-  it("shows the printer's own IPP reasons as they come", () => {
-    expect(statusReasonsText(['media-empty', 'toner-low'])).toBe('Reported by the printer: media-empty, toner-low.');
-    expect(statusReasonsText(['agent-silent', 'media-jam'])).toMatch(/stopped reporting.*Reported by the printer: media-jam\.$/);
+  it("says the printer's own IPP reasons in plain words", () => {
+    expect(statusReasonsText(['media-empty', 'toner-low'])).toBe('The printer says: out of paper and toner is low.');
+    expect(statusReasonsText(['agent-silent', 'media-jam'])).toMatch(/stopped reporting.*The printer says: paper jam\.$/);
   });
 
   it('a reason named like an Object property is still a printer reason', () => {
-    expect(statusReasonsText(['constructor'])).toBe('Reported by the printer: constructor.');
+    expect(statusReasonsText(['constructor'])).toBe('The printer says: constructor.');
   });
 });
 
@@ -96,7 +98,7 @@ describe('test page', () => {
   });
 
   it('says what to fix first: the printer before the price', () => {
-    expect(testPageBlocker({ ...ready, enabled: false, linked: false, prices: [] })).toMatch(/disabled/);
+    expect(testPageBlocker({ ...ready, enabled: false, linked: false, prices: [] })).toMatch(/is off/);
     expect(testPageBlocker({ ...ready, linked: false, status: 'OFFLINE', prices: [] })).toMatch(/Link it/);
     expect(testPageBlocker({ ...ready, status: 'ERROR' })).toMatch(/problem/);
     expect(testPageBlocker({ ...ready, status: 'OFFLINE', prices: [] })).toMatch(/offline/);
@@ -108,5 +110,191 @@ describe('test page', () => {
     expect(testPageFailureText('PRINTER_NOT_ACCEPTING_ORDERS')).toMatch(/stopped taking orders/);
     expect(testPageFailureText('PRINTER_UNAVAILABLE')).toMatch(/stopped taking orders/);
     expect(testPageFailureText('file not accepted (REJECTED)')).toBe('Failed: file not accepted (REJECTED)');
+  });
+});
+
+const price = (paperSize: 'LETTER' | 'LEGAL' | 'TABLOID', colorMode: 'BW' | 'COLOR', perImpressionCents: number) => ({
+  paperSize,
+  colorMode,
+  perImpressionCents,
+});
+
+const readyPrinter = {
+  name: 'Front desk',
+  linked: true,
+  enabled: true,
+  status: 'ONLINE' as const,
+  statusReasons: [] as string[],
+  prices: [price('LETTER', 'BW', 15)],
+};
+
+describe('readyForCustomers', () => {
+  it('needs a price on top of taking orders: without one the checkout has nothing to quote', () => {
+    expect(readyForCustomers(readyPrinter)).toBe(true);
+    expect(readyForCustomers({ ...readyPrinter, prices: [] })).toBe(false);
+    expect(readyForCustomers({ ...readyPrinter, enabled: false })).toBe(false);
+    expect(readyForCustomers({ ...readyPrinter, status: 'OFFLINE' })).toBe(false);
+  });
+});
+
+describe('printerReadiness', () => {
+  it('says the first thing to fix first', () => {
+    const off = printerReadiness({ ...readyPrinter, enabled: false, linked: false, prices: [] });
+    expect(off).toMatchObject({ group: 'off', tone: 'idle', label: 'Off' });
+    expect(printerReadiness({ ...readyPrinter, linked: false, status: 'OFFLINE', prices: [] })).toMatchObject({ group: 'look', label: 'Not linked', fix: 'link' });
+    expect(printerReadiness({ ...readyPrinter, status: 'ERROR', statusReasons: ['media-empty'] })).toMatchObject({
+      group: 'look',
+      tone: 'bad',
+      detail: 'The printer says: out of paper.',
+    });
+    expect(printerReadiness({ ...readyPrinter, status: 'OFFLINE', prices: [] })).toMatchObject({ group: 'look', label: 'Offline' });
+    expect(printerReadiness({ ...readyPrinter, prices: [] })).toMatchObject({ group: 'look', label: 'Needs prices', fix: 'prices' });
+  });
+
+  it('is ready when it takes orders and has a price, with the printer\'s own warnings in amber', () => {
+    expect(printerReadiness(readyPrinter)).toMatchObject({ group: 'ready', tone: 'ok', detail: 'Taking orders', detailIsWarning: false });
+    expect(printerReadiness({ ...readyPrinter, statusReasons: ['media-low'] })).toMatchObject({
+      group: 'ready',
+      detail: 'The printer says: paper is low.',
+      detailIsWarning: true,
+    });
+  });
+
+  it('agrees with readyForCustomers', () => {
+    const cases = [readyPrinter, { ...readyPrinter, prices: [] }, { ...readyPrinter, enabled: false }, { ...readyPrinter, status: 'ERROR' as const }];
+    for (const printer of cases) expect(printerReadiness(printer).group === 'ready').toBe(readyForCustomers(printer));
+  });
+});
+
+describe('notReadyNote', () => {
+  it('names the first two printers that are not ready and counts the rest', () => {
+    const printers = [
+      readyPrinter,
+      { ...readyPrinter, name: 'Back office', prices: [] },
+      { ...readyPrinter, name: 'Lobby', enabled: false },
+      { ...readyPrinter, name: 'Annex', status: 'OFFLINE' as const },
+    ];
+    expect(notReadyNote(printers)).toBe('Back office needs prices. Lobby is off. 1 more needs a look.');
+    expect(notReadyNote(printers.slice(0, 3))).toBe('Back office needs prices. Lobby is off.');
+  });
+
+  it('says so when all are ready, or when there are none', () => {
+    expect(notReadyNote([readyPrinter])).toBe('It is taking orders.');
+    expect(notReadyNote([readyPrinter, { ...readyPrinter, name: 'Annex' }])).toBe('All of them are taking orders.');
+    expect(notReadyNote([])).toBe('No printers yet.');
+  });
+});
+
+describe('printersByAttention', () => {
+  it('puts what needs a look first and what is off last, keeping the list order otherwise', () => {
+    const printers = [
+      { ...readyPrinter, name: 'A' },
+      { ...readyPrinter, name: 'Off', enabled: false },
+      { ...readyPrinter, name: 'B' },
+      { ...readyPrinter, name: 'No prices', prices: [] },
+    ];
+    expect(printersByAttention(printers).map((p) => p.name)).toEqual(['No prices', 'A', 'B', 'Off']);
+  });
+});
+
+describe('the tabs and search of the printers page', () => {
+  const printers = [
+    { ...readyPrinter, name: 'Front desk', model: 'TASKalfa 2554ci' },
+    { ...readyPrinter, name: 'Lobby', model: null, enabled: false },
+    { ...readyPrinter, name: 'Back office', model: 'imageCLASS', prices: [] },
+  ];
+
+  it('counts each tab', () => {
+    expect(printerFilterCounts(printers)).toEqual({ all: 3, ready: 1, look: 1, off: 1 });
+  });
+
+  it('filters by group and searches name and model, ignoring case', () => {
+    expect(printers.filter((p) => matchesPrinterFilter(p, 'off', '')).map((p) => p.name)).toEqual(['Lobby']);
+    expect(printers.filter((p) => matchesPrinterFilter(p, 'all', ' taskALFA ')).map((p) => p.name)).toEqual(['Front desk']);
+    expect(printers.filter((p) => matchesPrinterFilter(p, 'ready', 'lobby'))).toEqual([]);
+  });
+});
+
+describe('printerModelText', () => {
+  it('puts brand and model in one line, without saying the brand twice', () => {
+    expect(printerModelText({ vendor: 'KYOCERA', model: 'TASKalfa 2554ci' })).toBe('Kyocera TASKalfa 2554ci');
+    expect(printerModelText({ vendor: 'KYOCERA', model: 'KYOCERA ECOSYS M5526cdw' })).toBe('KYOCERA ECOSYS M5526cdw');
+    expect(printerModelText({ vendor: 'KONICA_MINOLTA', model: 'Konica Minolta bizhub C300i' })).toBe('Konica Minolta bizhub C300i');
+    expect(printerModelText({ vendor: 'KONICA_MINOLTA', model: null })).toBe('Konica Minolta');
+    expect(printerModelText({ vendor: 'OTHER', model: 'HP LaserJet' })).toBe('HP LaserJet');
+    expect(printerModelText({ vendor: 'OTHER', model: null })).toBe('');
+  });
+});
+
+describe('pricesNote', () => {
+  it('says the minimum order, or that customers cannot order yet', () => {
+    const price = { paperSize: 'LETTER', colorMode: 'BW', perImpressionCents: 15 } as const;
+    expect(pricesNote({ prices: [price], minimumOrderCents: 100 })).toBe('Per printed side. Minimum order $1.00.');
+    expect(pricesNote({ prices: [price], minimumOrderCents: 0 })).toBe('Per printed side. No minimum order.');
+    expect(pricesNote({ prices: [], minimumOrderCents: 0 })).toBe("No prices yet: customers can't order from it until it has them.");
+  });
+});
+
+describe('poweredOnText', () => {
+  it('says whether it takes orders now, or what it still needs first', () => {
+    expect(poweredOnText(readyPrinter)).toEqual({ text: 'Front desk is on and taking orders.', fix: null });
+    expect(poweredOnText({ ...readyPrinter, prices: [] })).toEqual({
+      text: "Front desk is on, but customers can't order until it has prices.",
+      fix: 'prices',
+    });
+    expect(poweredOnText({ ...readyPrinter, linked: false, prices: [] }).text).toBe("Front desk is on. Link it to a printer on your shop's network.");
+  });
+});
+
+describe('priceSummary and priceOf', () => {
+  it('gives the lowest price per color and whether other paper sizes cost more', () => {
+    const prices = [price('LETTER', 'BW', 15), price('LEGAL', 'BW', 20), price('LETTER', 'COLOR', 50)];
+    expect(priceSummary(prices)).toEqual({ BW: { cents: 15, from: true }, COLOR: { cents: 50, from: false } });
+    expect(priceSummary([price('TABLOID', 'COLOR', 90)])).toEqual({ BW: null, COLOR: { cents: 90, from: false } });
+    expect(priceSummary([])).toEqual({ BW: null, COLOR: null });
+  });
+
+  it('finds the price of one paper size and color', () => {
+    const prices = [price('LETTER', 'BW', 15), price('LEGAL', 'COLOR', 60)];
+    expect(priceOf(prices, 'LETTER', 'BW')).toBe(15);
+    expect(priceOf(prices, 'LETTER', 'COLOR')).toBeNull();
+  });
+});
+
+describe('adding a printer from a found device', () => {
+  const device = {
+    uri: 'ipp://192.168.1.62:631/ipp/print',
+    deviceUuid: '4509a320-00a0-008f-00b6-002507510eca',
+    name: '  Canon MF455dw  ',
+    makeAndModel: 'Canon imageCLASS MF455dw',
+  };
+
+  it('reads the brand from what the device calls itself', () => {
+    expect(vendorFromDevice('KYOCERA ECOSYS M5526cdw')).toBe('KYOCERA');
+    expect(vendorFromDevice('Konica Minolta bizhub C258')).toBe('KONICA_MINOLTA');
+    expect(vendorFromDevice('bizhub 4000i')).toBe('KONICA_MINOLTA');
+    expect(vendorFromDevice('Canon imageCLASS MF455dw')).toBe('OTHER');
+    expect(vendorFromDevice(null)).toBe('OTHER');
+  });
+
+  it('suggests its own name, else its model, within the 100 characters of the contract', () => {
+    expect(suggestedPrinterName(device)).toBe('Canon MF455dw');
+    expect(suggestedPrinterName({ name: '   ', makeAndModel: 'HP LaserJet' })).toBe('HP LaserJet');
+    expect(suggestedPrinterName({ name: '', makeAndModel: null })).toBe('Printer');
+    expect(suggestedPrinterName({ name: 'x'.repeat(140), makeAndModel: null })).toHaveLength(100);
+  });
+
+  it('creates it linked in one request: connector, address and uuid together (D-134)', () => {
+    const body = printerFromDevice(device, { name: ' Back office ', locationId: 'loc-1', agentId: 'agent-1' });
+    expect(body).toEqual({
+      name: 'Back office',
+      vendor: 'OTHER',
+      model: 'Canon imageCLASS MF455dw',
+      locationId: 'loc-1',
+      agentId: 'agent-1',
+      ippUri: 'ipp://192.168.1.62:631/ipp/print',
+      deviceUuid: '4509a320-00a0-008f-00b6-002507510eca',
+    });
+    expect(printerFromDevice({ ...device, makeAndModel: null }, { name: 'A', locationId: 'l', agentId: 'a' }).model).toBeNull();
   });
 });

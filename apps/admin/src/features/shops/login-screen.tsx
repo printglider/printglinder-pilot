@@ -3,7 +3,7 @@
 import type { Route } from 'next';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect } from 'react';
-import { CenteredCard } from '@/components/app/centered-card';
+import { CenteredPanel } from '@/components/app/centered-panel';
 import { safeNextPath, SignInScreen, useAdminSession } from '@/lib/auth';
 
 /** /login?next=/shops/…: after signing in, back to the page that asked for it, but only inside this app. */
@@ -17,8 +17,8 @@ export function LoginScreen() {
   }, [status, router, next]);
 
   return (
-    <CenteredCard title="Sign in to PrintGlider">
+    <CenteredPanel title="Sign in to PrintGlider">
       <SignInScreen onSignedIn={() => router.replace(next)} />
-    </CenteredCard>
+    </CenteredPanel>
   );
 }

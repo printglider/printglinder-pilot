@@ -1,63 +1,166 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
-import { LocationCreateBody, LocationPatchBody, ShopPatchBody, type LocationResponse, type ShopResponse } from '@selfprint/api-contract';
+import { ShopPatchBody, type ShopResponse } from '@selfprint/api-contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react';
-import { useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { PencilIcon } from 'lucide-react';
+import Link from 'next/link';
+import { useState, type ReactNode } from 'react';
+import { useForm, useWatch, type Control } from 'react-hook-form';
 import { toast } from 'sonner';
 import { ErrorAlert } from '@/components/app/error-alert';
 import { TextField } from '@/components/app/form-fields';
 import { PageSkeleton } from '@/components/app/loading';
-import { OWNER_ONLY_TEXT, OwnerOnly } from '@/components/app/owner-only';
+import { OwnerOnly } from '@/components/app/owner-only';
 import { PageHeader } from '@/components/app/page-header';
-import { Badge } from '@/components/ui/badge';
+import { StatusDot } from '@/components/app/status-dot';
+import { CustomerPhone } from '@/components/art/scenes';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Form } from '@/components/ui/form';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { useApi } from '@/lib/api/api-provider';
-import { useAdminSession } from '@/lib/auth';
-import { API_URL } from '@/lib/config';
 import { isApiRequestError } from '@/lib/api/client';
 import { errorText } from '@/lib/api/error-messages';
 import { queryKeys } from '@/lib/api/query-keys';
-import { FORM_ZOD_OPTIONS, markServerIssues, pickDirty } from '@/lib/forms';
-import { SHOP_STATUS_LABEL } from '@/lib/labels';
-import { useShop, useCanManage } from '../shops/shop-context';
-import { updateLocationError } from './settings-errors';
+import { countOf, listInWords } from '@/lib/format';
+import { FORM_ZOD_OPTIONS, markServerIssues } from '@/lib/forms';
+import { ROLE_ACCESS_TEXT, SHOP_STATUS_LABEL } from '@/lib/labels';
+import { printersPath } from '@/lib/routes';
+import { SHOP_STATUS_TONE } from '@/lib/status-tones';
+import { usePrinters } from '../printers/use-printers';
+import { useMe } from '../shops/use-me';
+import { useShop } from '../shops/shop-context';
 import { useLocations } from './use-locations';
 
-/** The shop (name, contact email) and its locations (D-116). STAFF reads; only the OWNER changes (D-115). */
+/**
+ * The company profile (D-116): what customers see of the shop and how PrintGlider reaches it, one row each, with a
+ * phone showing the shop as customers see it. Each change opens a dialog; STAFF reads, only the OWNER edits (D-115).
+ */
 export function SettingsPage() {
   const { tenantId } = useShop();
   const api = useApi();
   const shop = useQuery({ queryKey: queryKeys.shop(tenantId), queryFn: ({ signal }) => api('getShop', { params: { tenantId }, signal }) });
 
   return (
-    <div className="grid gap-6">
-      <PageHeader title="Company profile" />
-      {shop.isPending ? <PageSkeleton rows={1} /> : null}
+    <>
+      <PageHeader title="Company profile" description="How your shop shows up for customers, and how PrintGlider reaches you." />
+      {shop.isPending ? <PageSkeleton rows={2} /> : null}
       {shop.isError ? <ErrorAlert error={shop.error} onRetry={() => void shop.refetch()} /> : null}
-      {shop.data ? <ShopForm shop={shop.data} /> : null}
-      <Locations />
+      {shop.data ? <CompanyProfile shop={shop.data} /> : null}
+    </>
+  );
+}
+
+type ShopField = 'name' | 'notificationEmail';
+
+const FIELDS: Record<ShopField, { title: string; label: string; hint: string; type: 'text' | 'email'; autoComplete: string; saved: (value: string) => string }> = {
+  name: {
+    title: 'Shop name',
+    label: 'Name',
+    hint: 'Customers see it when they scan a QR code.',
+    type: 'text',
+    autoComplete: 'organization',
+    saved: () => 'Saved. Customers see the new name on their next scan.',
+  },
+  notificationEmail: {
+    title: 'Notification email',
+    label: 'Email',
+    hint: 'Where PrintGlider sends you notices. Use an inbox someone at the shop reads every day.',
+    type: 'email',
+    autoComplete: 'email',
+    saved: (email) => `Saved. Notices now go to ${email}.`,
+  },
+};
+
+const SHOP_FIELDS = ['name', 'notificationEmail'] as const;
+
+function CompanyProfile({ shop }: { shop: ShopResponse }) {
+  const { tenantId, role } = useShop();
+  const me = useMe();
+  const locations = useLocations(tenantId);
+  const printers = usePrinters(tenantId);
+  const [editing, setEditing] = useState<ShopField | null>(null);
+  const names = (locations.data ?? []).map((location) => location.name);
+  // The phone shows the first printer, as a customer scanning its sticker would see the page.
+  const printer = printers.data?.[0];
+
+  const edit = (field: ShopField) => (
+    <OwnerOnly>
+      {(allowed) => (
+        <Button variant="outline" disabled={!allowed} onClick={() => setEditing(field)} aria-label={`Edit ${FIELDS[field].title.toLowerCase()}`}>
+          <PencilIcon aria-hidden />
+          Edit
+        </Button>
+      )}
+    </OwnerOnly>
+  );
+
+  return (
+    <div className="flex flex-wrap items-start gap-x-16 gap-y-10">
+      <ul aria-label="Shop details" className="border-border min-w-0 flex-[1_1_520px] border-t">
+        <ProfileRow label="Shop name" value={shop.name} note={FIELDS.name.hint} action={edit('name')} />
+        <ProfileRow label="Notification email" value={shop.notificationEmail} note="Where PrintGlider sends you notices." action={edit('notificationEmail')} />
+        <ProfileRow
+          label="Plan"
+          value={
+            <span className="inline-flex flex-wrap items-center gap-x-2.5">
+              {shop.plan.name}
+              <span className="text-ink-soft inline-flex items-center gap-1.5 text-[13px] font-medium">
+                <StatusDot tone={SHOP_STATUS_TONE[shop.status]} />
+                {SHOP_STATUS_LABEL[shop.status]}
+              </span>
+            </span>
+          }
+          note="Set by PrintGlider."
+        />
+        <ProfileRow
+          label="Locations"
+          value={locations.data ? (names.length === 0 ? 'None yet' : countOf(names.length, 'location', 'locations')) : '…'}
+          note={names.length === 0 ? 'Add one to place its printers.' : `${listInWords(names)}.`}
+          action={
+            <Button asChild variant="outline">
+              <Link href={printersPath(tenantId)}>Manage</Link>
+            </Button>
+          }
+        />
+        <ProfileRow label="Your access" value={me.data?.user.email ?? '…'} note={ROLE_ACCESS_TEXT[role]} />
+      </ul>
+
+      <aside aria-label="What customers see" className="mx-auto grid justify-items-center gap-3">
+        <CustomerPhone shopName={shop.name} place={printer ? `${printer.name}, ${printer.location.name}` : (names[0] ?? '')} />
+        <p className="text-muted-foreground max-w-64 text-center text-[13px]">
+          {printer ? `What customers see after they scan the QR code on ${printer.name}.` : 'What customers see after they scan a QR code.'}
+        </p>
+      </aside>
+
+      {editing ? <ShopFieldDialog key={editing} shop={shop} field={editing} onClose={() => setEditing(null)} /> : null}
     </div>
   );
 }
 
-const SHOP_FIELDS = ['name', 'notificationEmail'] as const;
+/** One fact about the shop: its label, the value in bold with a line under it, and its action on the right. */
+function ProfileRow({ label, value, note, action }: { label: string; value: ReactNode; note: string; action?: ReactNode }) {
+  return (
+    <li className="border-hairline grid min-h-[76px] grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-1 border-b py-3.5 sm:grid-cols-[11rem_minmax(0,1fr)_auto]">
+      <span className="text-muted-foreground col-span-2 text-sm sm:col-span-1">{label}</span>
+      <span className="grid min-w-0 gap-0.5">
+        <strong className="font-semibold [overflow-wrap:anywhere]">{value}</strong>
+        <span className="text-muted-foreground text-[13px]">{note}</span>
+      </span>
+      <span className="justify-self-end">{action}</span>
+    </li>
+  );
+}
 
-function ShopForm({ shop }: { shop: ShopResponse }) {
+/** Changes one field of the shop (PATCH …/shop with only that field). The form exists only while the dialog is open. */
+function ShopFieldDialog({ shop, field, onClose }: { shop: ShopResponse; field: ShopField; onClose: () => void }) {
   const { tenantId } = useShop();
-  const canManage = useCanManage();
   const api = useApi();
   const queryClient = useQueryClient();
+  const text = FIELDS[field];
   const form = useForm({
     resolver: zodResolver(ShopPatchBody, FORM_ZOD_OPTIONS),
-    values: { name: shop.name, notificationEmail: shop.notificationEmail },
+    defaultValues: field === 'name' ? { name: shop.name } : { notificationEmail: shop.notificationEmail },
   });
 
   const save = useMutation({
@@ -66,7 +169,8 @@ function ShopForm({ shop }: { shop: ShopResponse }) {
       queryClient.setQueryData(queryKeys.shop(tenantId), updated);
       // The shop's name is also in /admin/me (menu and shop switcher).
       void queryClient.invalidateQueries({ queryKey: queryKeys.me });
-      toast.success('Changes saved.');
+      toast.success(text.saved(updated[field]));
+      onClose();
     },
     onError: (error) => {
       if (isApiRequestError(error) && markServerIssues(error.issues, SHOP_FIELDS, form.setError)) return;
@@ -74,287 +178,39 @@ function ShopForm({ shop }: { shop: ShopResponse }) {
     },
   });
 
-  const submit = form.handleSubmit((values) => save.mutate(pickDirty(values, form.formState.dirtyFields)));
-
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          Shop <Badge variant="secondary">{SHOP_STATUS_LABEL[shop.status]}</Badge>
-        </CardTitle>
-        <CardDescription>
-          Plan: {shop.plan.name}. The plan and the payment provider are managed by PrintGlider.
-        </CardDescription>
-      </CardHeader>
-      <Form {...form}>
-        <form onSubmit={submit} className="grid gap-6">
-          <CardContent className="grid gap-4 md:grid-cols-2">
-            <TextField control={form.control} name="name" label="Shop name" disabled={!canManage} autoComplete="organization" />
-            <TextField
-              control={form.control}
-              name="notificationEmail"
-              label="Contact email"
-              description="PrintGlider uses it to contact the shop."
-              type="email"
-              autoComplete="email"
-              disabled={!canManage}
-            />
-          </CardContent>
-          <CardFooter className="justify-end gap-2">
-            {canManage ? (
-              <Button type="submit" disabled={!form.formState.isDirty || save.isPending}>
-                {save.isPending ? 'Saving…' : 'Save changes'}
+    <Dialog open onOpenChange={(open) => !open && !save.isPending && onClose()}>
+      <DialogContent className="sm:max-w-[480px]">
+        <DialogHeader>
+          <DialogTitle>{text.title}</DialogTitle>
+          <DialogDescription>{text.hint}</DialogDescription>
+        </DialogHeader>
+        <Form {...form}>
+          <form onSubmit={form.handleSubmit((body) => save.mutate(body))} className="grid gap-4">
+            <TextField control={form.control} name={field} label={text.label} type={text.type} autoComplete={text.autoComplete} />
+            {field === 'name' ? <NamePreview control={form.control} /> : null}
+            <DialogFooter>
+              <Button type="button" variant="ghost" onClick={onClose} disabled={save.isPending}>
+                Cancel
               </Button>
-            ) : (
-              <p className="text-muted-foreground text-sm">{OWNER_ONLY_TEXT}</p>
-            )}
-          </CardFooter>
-        </form>
-      </Form>
-    </Card>
-  );
-}
-
-function Locations() {
-  const { tenantId } = useShop();
-  const locations = useLocations(tenantId);
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Locations</CardTitle>
-        <CardDescription>Where the printers are. The sales tax depends on the state and the county.</CardDescription>
-        <div data-slot="card-action">
-          <OwnerOnly>
-            {(allowed) =>
-              allowed ? (
-                <LocationDialog
-                  trigger={
-                    <Button size="sm">
-                      <PlusIcon />
-                      Add location
-                    </Button>
-                  }
-                />
-              ) : (
-                <Button size="sm" disabled>
-                  <PlusIcon />
-                  Add location
-                </Button>
-              )
-            }
-          </OwnerOnly>
-        </div>
-      </CardHeader>
-      <CardContent className="grid gap-3">
-        {locations.isError ? <ErrorAlert error={locations.error} onRetry={() => void locations.refetch()} /> : null}
-        {locations.data?.length === 0 ? <p className="text-muted-foreground text-sm">No locations yet.</p> : null}
-        {locations.data?.map((location) => <LocationRow key={location.id} location={location} />)}
-      </CardContent>
-    </Card>
-  );
-}
-
-function LocationRow({ location }: { location: LocationResponse }) {
-  return (
-    <div className="flex flex-wrap items-start justify-between gap-3 rounded-md border p-3 text-sm">
-      <div className="grid gap-0.5">
-        <span className="font-medium">{location.name}</span>
-        <span className="text-muted-foreground">
-          {location.address}, {location.city}, {location.state} {location.zip}
-        </span>
-        <span className="text-muted-foreground">
-          {location.county} County · {location.timezone}
-        </span>
-      </div>
-      <OwnerOnly>
-        {(allowed) =>
-          allowed ? (
-            <span className="flex gap-2">
-              <LocationDialog
-                location={location}
-                trigger={
-                  <Button variant="outline" size="sm">
-                    <PencilIcon />
-                    Edit
-                  </Button>
-                }
-              />
-              <DeleteLocationDialog location={location} />
-            </span>
-          ) : (
-            <Button variant="outline" size="sm" disabled>
-              <PencilIcon />
-              Edit
-            </Button>
-          )
-        }
-      </OwnerOnly>
-    </div>
-  );
-}
-
-/**
- * Pilot: delete a location, after typing its exact name. The core has no delete endpoint yet (asked to the tech
- * lead): the call is DELETE /admin/tenants/:tenantId/locations/:locationId, and until it exists the dialog says so.
- */
-function DeleteLocationDialog({ location }: { location: LocationResponse }) {
-  const { tenantId } = useShop();
-  const { getToken } = useAdminSession();
-  const queryClient = useQueryClient();
-  const [open, setOpen] = useState(false);
-  const [typed, setTyped] = useState('');
-  const matches = typed.trim() === location.name;
-
-  const remove = useMutation({
-    mutationFn: async () => {
-      const token = await getToken();
-      const res = await fetch(`${API_URL}/admin/tenants/${encodeURIComponent(tenantId)}/locations/${encodeURIComponent(location.id)}`, {
-        method: 'DELETE',
-        headers: token ? { authorization: `Bearer ${token}` } : {},
-      });
-      if (res.status === 404 || res.status === 405) throw new Error('not-available');
-      if (!res.ok) {
-        let code = '';
-        try {
-          code = ((await res.json()) as { code?: string }).code ?? '';
-        } catch {
-          // not JSON
-        }
-        throw new Error(code || `HTTP ${res.status}`);
-      }
-    },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: queryKeys.locations(tenantId) });
-      setOpen(false);
-      toast.success(`${location.name} was deleted.`);
-    },
-    onError: (error) =>
-      toast.error(
-        error instanceof Error && error.message === 'not-available'
-          ? "Deleting locations isn't available yet. It's coming soon."
-          : "This location couldn't be deleted. Move or remove its printers and connectors first, then try again.",
-      ),
-  });
-
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (!next) setTyped('');
-      }}
-    >
-      <DialogTrigger asChild>
-        <Button variant="outline" size="sm" className="text-destructive hover:text-destructive">
-          <Trash2Icon />
-          Delete
-        </Button>
-      </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Delete {location.name}?</DialogTitle>
-          <DialogDescription>
-            This removes the location from your shop. Its printers and connectors stop working there. This can&apos;t be
-            undone.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="grid gap-2">
-          <Label htmlFor={`confirm-${location.id}`}>
-            To confirm, type <span className="font-semibold">{location.name}</span>
-          </Label>
-          <Input
-            id={`confirm-${location.id}`}
-            value={typed}
-            onChange={(e) => setTyped(e.target.value)}
-            autoComplete="off"
-            placeholder={location.name}
-          />
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => setOpen(false)}>
-            Cancel
-          </Button>
-          <Button variant="destructive" disabled={!matches || remove.isPending} onClick={() => remove.mutate()}>
-            {remove.isPending ? 'Deleting…' : 'Delete location'}
-          </Button>
-        </DialogFooter>
+              <Button type="submit" disabled={!form.formState.isDirty || save.isPending}>
+                {save.isPending ? 'Saving…' : 'Save'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </Form>
       </DialogContent>
     </Dialog>
   );
 }
 
-const LOCATION_FIELDS = ['name', 'address', 'city', 'state', 'zip', 'county', 'timezone'] as const;
-
-/** Add a location, or change one (only the fields that changed are sent). */
-function LocationDialog({ trigger, location }: { trigger: React.ReactNode; location?: LocationResponse }) {
-  const [open, setOpen] = useState(false);
+/** The new name as customers will read it, while it is typed. */
+function NamePreview({ control }: { control: Control<ShopPatchBody> }) {
+  const name = useWatch({ control, name: 'name' })?.trim();
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{location ? 'Edit location' : 'Add location'}</DialogTitle>
-          <DialogDescription>The sales tax depends on the state and the county: check them.</DialogDescription>
-        </DialogHeader>
-        {open ? <LocationForm {...(location ? { location } : {})} onDone={() => setOpen(false)} /> : null}
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function LocationForm({ location, onDone }: { location?: LocationResponse; onDone: () => void }) {
-  const { tenantId } = useShop();
-  const api = useApi();
-  const queryClient = useQueryClient();
-  const defaults = {
-    name: location?.name ?? '',
-    address: location?.address ?? '',
-    city: location?.city ?? '',
-    state: location?.state ?? 'FL',
-    zip: location?.zip ?? '',
-    county: location?.county ?? '',
-    timezone: location?.timezone ?? 'America/New_York',
-  };
-  const form = useForm({
-    resolver: zodResolver(location ? LocationPatchBody : LocationCreateBody, FORM_ZOD_OPTIONS),
-    defaultValues: defaults,
-  });
-
-  const save = useMutation({
-    mutationFn: (values: typeof defaults) =>
-      location
-        ? api('updateLocation', { params: { tenantId, locationId: location.id }, body: pickDirty(values, form.formState.dirtyFields) })
-        : api('createLocation', { params: { tenantId }, body: values }),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: queryKeys.locations(tenantId) });
-      toast.success(location ? 'Location saved.' : 'Location added.');
-      onDone();
-    },
-    onError: (error) => {
-      if (isApiRequestError(error) && markServerIssues(error.issues, LOCATION_FIELDS, form.setError)) return;
-      toast.error(errorText(error, updateLocationError));
-    },
-  });
-
-  return (
-    <Form {...form}>
-      <form onSubmit={form.handleSubmit((values) => save.mutate(values as typeof defaults))} className="grid gap-4">
-        <TextField control={form.control} name="name" label="Name" placeholder="Brickell" />
-        <TextField control={form.control} name="address" label="Address" autoComplete="street-address" />
-        <div className="grid gap-4 sm:grid-cols-3">
-          <TextField control={form.control} name="city" label="City" autoComplete="address-level2" />
-          <TextField control={form.control} name="state" label="State" description="Two letters, e.g. FL." maxLength={2} autoComplete="address-level1" />
-          <TextField control={form.control} name="zip" label="ZIP code" inputMode="numeric" autoComplete="postal-code" />
-        </div>
-        <TextField control={form.control} name="county" label="County" description="e.g. Miami-Dade. The sales tax depends on it." />
-        <TextField control={form.control} name="timezone" label="Time zone" description="e.g. America/New_York." />
-        <DialogFooter>
-          <Button type="submit" disabled={save.isPending || (location !== undefined && !form.formState.isDirty)}>
-            {save.isPending ? 'Saving…' : location ? 'Save changes' : 'Add location'}
-          </Button>
-        </DialogFooter>
-      </form>
-    </Form>
+    <p className="border-hairline flex flex-wrap items-baseline gap-x-2.5 border-y py-3 text-sm">
+      <span className="text-muted-foreground text-[13px]">Customers will see</span>
+      <strong className="title text-lg [overflow-wrap:anywhere]">{name || '—'}</strong>
+    </p>
   );
 }

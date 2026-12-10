@@ -156,6 +156,7 @@ Cómo arrancarlo: con el backend de Docker en marcha (`AGENTS.md` §4), `pnpm --
 - **Concepto:** **defensa en profundidad.** Cabeceras baratas que cierran ataques enteros aunque falle otra cosa.
 
 ### D-146 · Estado de una impresora: cada distintivo dice una cosa, y los motivos de la API en palabras
+- **Estado:** Reemplazada por D-150 en lo de los distintivos: ahora hay una sola línea de estado. Los motivos de la API en palabras (`statusReasonsText`) siguen igual, y los de IPP más comunes ya se traducen.
 - **Qué:**
   - junto al nombre de una impresora, en su página y en la lista, van dos distintivos: su estado (`Online`, `Offline`, `Error`) y si acepta pedidos. El segundo dice qué arreglar primero (`Disabled`, `Not linked to a device`) o, si lo que falla es el estado, solo `Not taking orders`, sin repetir `Offline` (`notTakingOrdersReason`);
   - `statusReasons` mezcla motivos que pone la propia API con los `printer-state-reasons` de IPP que manda la impresora. Los de la API se explican con palabras: `link-changed` (D-134), `agent-silent` (D-092) y `agent-revoked` (D-118); `not-linked` (D-131) no añade nada porque la página ya lo dice. Los de IPP (`media-empty`, `toner-low`…) se muestran tal cual, tras "Reported by the printer:". `none` es "ningún motivo" en IPP y no se muestra (`statusReasonsText`).
@@ -165,6 +166,113 @@ Cómo arrancarlo: con el backend de Docker en marcha (`AGENTS.md` §4), `pnpm --
 - **Si cambia el requisito:** un motivo nuevo de la API se añade a `API_STATUS_REASON_TEXT`; si no, saldrá como si lo mandara la impresora. Si el contrato separa los motivos de la API de los de IPP, `statusReasonsText` deja de mezclarlos. Tests: `printer-rules.test.ts`.
 - **Concepto:** **un dato, un sitio.** Si dos distintivos dicen lo mismo, el segundo no informa y esconde lo que de verdad falta.
 
+### D-149 · Diseño del admin «Papel y tinta»: secciones planas, estado en una línea y un diálogo por cambio
+- **Qué:**
+  - **decisión del fundador (10 dic 2026):** se aplica al piloto la propuesta de diseño «Papel y tinta» (lienzo v2, sin cajas);
+  - **sin tarjetas con contorno.** Cada pantalla es una hoja con secciones planas (`Section`): título, una línea y sus acciones a la derecha. Separan líneas finas (`DetailList`, tablas a todo el ancho). Solo lo que de verdad es papel lleva sombra (`paper-sheet`: la pegatina del QR y las hojas de precios). Se borran `card.tsx`, `alert.tsx`, `status-badges.tsx` y `step-section.tsx`;
+  - **el estado de cada cosa es un punto de color y una palabra**, con una línea debajo que dice qué pasa (`StatusDot`, `StatusText`, tonos de `lib/tone.ts`). Un error es una línea roja con su acción, no un recuadro (`ErrorLine`, `ErrorAlert`);
+  - **cada cambio, en un diálogo** sobre la página. Lo que no se puede deshacer pide confirmación, y si deja cosas atrás (un conector emparejado, una ubicación) hay que escribir su nombre (`ConfirmDialog` con `requireText`). Las fichas llevan migas de pan (`Breadcrumbs`);
+  - **menú:** Overview, History, Locations & printers, Connectors y Company profile. History aparece desde el primer día aunque la API aún no liste pedidos: dice qué llegará y dónde están hoy los pedidos;
+  - **Overview** (D-140): tres cifras (lo que te necesita, impresoras listas, conectores en línea), los pedidos cuyo dinero espera una decisión y el estado de cada impresora. La decisión (D-113) se confirma en la misma fila: el botón se convierte en la pregunta, con el importe y si se puede deshacer (`OrderDecision`). El dinero nunca se mueve con un solo clic;
+  - **Company profile:** una fila por dato (nombre de la tienda, email de avisos, plan, ubicaciones y tu acceso). Cada dato se edita en un diálogo que envía solo ese campo (`ShopPatchBody`). A la derecha, un teléfono muestra el nombre tal como lo ve el cliente al escanear el QR;
+  - **dibujos propios** en SVG y CSS (`components/art/`): impresoras por marca, el conector, el teléfono del cliente y el recorrido de un pedido. Siguen los tokens de color. No hay imágenes ni fuentes externas: la letra es la del sistema (`--font-sans`).
+- **Dónde:**
+  - `src/app/globals.css`: tokens, `paper-sheet` y animaciones;
+  - `src/components/app/`: `section.tsx`, `detail-list.tsx`, `status-dot.tsx`, `breadcrumbs.tsx`, `page-header.tsx`, `copy-button.tsx`, `error-alert.tsx`, `confirm-dialog.tsx`, `centered-panel.tsx`;
+  - `src/components/art/`, `src/features/attention/overview-page.tsx`, `src/features/orders/order-decision.tsx`, `src/features/history/` y `src/features/settings/settings-page.tsx`.
+- **Por qué:**
+  - el panel anterior metía cada bloque en una tarjeta con borde, a veces una dentro de otra. Las páginas obligaban a bajar mucho, y las tablas no usaban el ancho;
+  - dos distintivos por fila repetían lo mismo (D-146);
+  - la tienda cambia sus datos pocas veces: un diálogo por cambio deja la página limpia el resto del tiempo.
+- **Objetivo:** cada pantalla se entiende de un vistazo, con poco scroll. Lo que pide atención destaca por su color, no por una caja.
+- **Alternativa descartada:**
+  - **las tarjetas de shadcn con otra paleta:** el problema era la estructura (cajas dentro de cajas), no el color;
+  - **iconos 3D o imágenes generadas:** más peso y un servicio externo, para dibujos que en SVG ocupan poco y siguen los tokens.
+- **Si cambia el requisito:**
+  - la marca definitiva sigue abierta en Pendientes. Se cambia en los tokens de `globals.css` y en `BrandMark`;
+  - una pantalla nueva se arma con `Section`, `DetailList` y `StatusText`. No se vuelve a `Card`, que ya no existe;
+  - tests: `gauge.test.ts`, `format.test.ts` y los de cada `*-rules.ts`.
+- **Concepto:** **la jerarquía la da la estructura, no el adorno.** Una hoja con títulos, líneas y estados claros se lee mejor que muchas cajas iguales.
+
+### D-150 · Impresoras: «lista» solo con precios, encender y apagar con deshacer, y añadirlas desde la red
+- **Qué:**
+  - **una sola regla de estado** para todo el panel (`printerReadiness`). Una impresora puede estar apagada, sin vincular, con un problema, sin conexión, sin precios o lista. Solo `Ready` cuenta como lista para los clientes: encendida, vinculada, en línea y con al menos un precio. Sustituye a los dos distintivos de D-146;
+  - **los motivos, en palabras.** Los de la API siguen como en D-146 (`statusReasonsText`). Los de IPP más comunes también se traducen ahora (`lib/ipp-reasons.ts`: "The printer says: out of paper."). Uno que no está en la lista se muestra tal cual;
+  - **un solo interruptor** para encender y apagar (`PATCH enabled`, D-131), igual en la lista, en la ficha y en la página de prueba (`usePrinterPower`):
+    - apagar pide confirmación y deja deshacer;
+    - encender dice si ya acepta pedidos o qué le falta, con un atajo a los precios. Solo lo cambia el `OWNER` (D-115);
+  - **añadir una impresora:**
+    - se elige la ubicación. Si su conector está en línea, se elige uno de los dispositivos que encuentra, y la impresora se crea ya vinculada (D-134);
+    - si no, se añade a mano y se vincula después desde su ficha ("Link to a printer");
+    - en la búsqueda del conector, "Add printer" está junto a "Link to…" (D-151). Una impresora nueva empieza sin precios;
+  - **lista de impresoras:** agrupada por ubicación, con filtros (todas, listas, a revisar, apagadas) y búsqueda por nombre o modelo. Cada fila tiene su interruptor y un menú con el resto de acciones;
+  - **en la ficha:**
+    - los precios se dibujan sobre el papel al que corresponden (`PriceSheets`);
+    - la ficha y los precios se editan en diálogos;
+    - la pegatina del QR se abre en un diálogo para descargarla en PNG o imprimirla (`qr-sticker.tsx`, antes `qr-card.tsx`, D-143), y reemitirla pide confirmación;
+    - la página de prueba también va en un diálogo, con el mismo flujo de D-148.
+- **Dónde:** `src/features/printers/`:
+  - `printer-rules.ts`, `printer-power.tsx`, `add-printer-dialog.tsx`, `device-picker.tsx`, `link-printer-dialog.tsx`, `edit-printer-dialog.tsx`;
+  - `prices-dialog.tsx`, `price-sheets.tsx`, `qr-sticker.tsx`, `test-page.ts`, `test-page-dialog.tsx`, `printers-page.tsx`, `printer-page.tsx`;
+  - también `src/lib/ipp-reasons.ts`.
+- **Por qué:**
+  - `Online` no basta: sin precios el checkout no tiene qué cobrar, y la tienda creía que la impresora ya vendía;
+  - apagar una impresora por error deja a los clientes del QR sin poder pedir: deshacer es más rápido que volver a buscarla;
+  - añadir y vincular eran dos pasos en dos páginas cuando el conector ya había visto el dispositivo.
+- **Objetivo:** que "lista" signifique lo mismo en la portada, en la lista y en la ficha, y que poner una impresora a vender sea un solo diálogo.
+- **Alternativa descartada:**
+  - **desactivar el interruptor mientras falte algo:** el dueño quiere encender o apagar sin condiciones, y el estado ya explica qué falta;
+  - **traducir todos los motivos de IPP:** son decenas, y cada fabricante añade los suyos (D-146). Se traducen los que la tienda ve a diario.
+- **Si cambia el requisito:**
+  - una condición nueva de "lista" va en `printerReadiness`, y con ella cambian la portada, los filtros y la ficha;
+  - un motivo de IPP nuevo va en `IPP_REASON_TEXT`;
+  - tests: `printer-rules.test.ts`, `ipp-reasons.test.ts`, `test-page.test.ts`.
+- **Concepto:** **una regla, un sitio.** Si cada pantalla decidiera por su cuenta qué es "lista", tarde o temprano dirían cosas distintas.
+
+### D-151 · Conectores y ubicaciones: un código nuevo solo pregunta si corta algo, y revocar pide el nombre
+- **Qué:**
+  - **lista de conectores:**
+    - es una tabla con el estado de cada uno: "Seen 3 minutes ago", o hasta qué hora vale su código;
+    - muestra también sus impresoras, su versión y un solo paso siguiente: "Find printers" si está en línea, "New code" si espera o su código caducó, y "Open" en los demás casos;
+    - los revocados van al final;
+  - **"Download"** ofrece los instaladores de Windows y de Linux, servidos por el propio admin desde `public/downloads`. Las rutas están en un solo sitio (`downloads.ts`);
+  - **la guía de cinco pasos** sale en la página mientras una ubicación se está configurando (sin conectores, o con uno esperando). Si no, se abre con "How it works";
+  - **el código de emparejamiento** se muestra una sola vez (D-091, D-118):
+    - aparece en ocho fichas, con cuenta atrás;
+    - mientras está en pantalla, la lista se consulta cada 5 s, y la ventana dice "paired" en cuanto el PC lo usa;
+    - si caduca, la ventana ofrece otro;
+    - al pedir uno nuevo, la lista se corrige en el acto (`withNewCode`), para que nada lea un `PAIRED` anterior;
+  - **un código nuevo solo pregunta antes si corta algo** (`newCodeWarning`):
+    - si el conector está emparejado, el PC deja de funcionar al instante, así que la pregunta va en rojo;
+    - si el código actual aún vale, deja de valer;
+    - si el último ya caducó, se pide sin preguntar;
+  - **revocar** dice antes qué pasa con sus impresoras y sus pedidos (`revokeConsequences`). Si estaba emparejado, hay que escribir su nombre;
+  - **la búsqueda de impresoras** pasa a `printer-search.tsx` con la lógica de D-144. Solo aparece con el conector emparejado, y añade "Add printer" (D-150). El enlace a los ajustes de la impresora se valida en `printerSettingsUrl`, ahora con tests;
+  - **ubicaciones** (en Locations & printers):
+    - la zona horaria se elige de una lista de EE. UU. (`US_TIME_ZONES`). Si una ubicación tiene otra zona, se conserva en la lista;
+    - cada ubicación se resume en una línea (`locationLine`);
+  - **borrar una ubicación** (piloto, lo pidió el fundador):
+    - el diálogo pide escribir el nombre y llama a `DELETE …/locations/:id` con un `fetch` directo, porque el contrato aún no tiene esa ruta;
+    - mientras la API conteste 404 o 405, dice que llegará pronto;
+    - es la única llamada fuera del cliente tipado (D-136).
+- **Dónde:**
+  - `src/features/connectors/`: `connectors-page.tsx`, `connector-page.tsx`, `pairing-code-dialog.tsx`, `add-connector-dialog.tsx`, `download-menu.tsx`, `downloads.ts`, `setup-guide.tsx`, `printer-search.tsx`, `connector-rules.ts`, `use-agents.ts`;
+  - `src/features/settings/location-dialog.tsx`, `location-text.ts`;
+  - `src/lib/time-zones.ts`.
+- **Por qué:**
+  - pedir un código nuevo para un conector cuyo código ya caducó no corta nada, y preguntar ahí solo entrena a pulsar "sí" sin leer;
+  - un conector emparejado sí deja impresoras y pedidos atrás: escribir su nombre evita revocar el que no era;
+  - escribir una zona IANA a mano fallaba por una letra.
+- **Objetivo:** que emparejar sea un camino sin dudas (descargar, código, "paired") y que solo pregunten las acciones que pierden algo.
+- **Alternativa descartada:**
+  - **preguntar siempre, como antes:** la pregunta deja de leerse justo cuando importa;
+  - **esconder "Delete" hasta que exista la ruta:** el fundador lo quiere ya en el panel, y la petición al tech lead lo describe así.
+- **Si cambia el requisito:**
+  - cuando el contrato tenga `deleteLocation`, `DeleteLocationDialog` pasa a `api('deleteLocation')` y a sus códigos de error;
+  - si la API cambia la vida del código (`PAIRING_CODE_TTL_MINUTES`), se cambia `PAIRING_CODE_MINUTES`: solo afecta a los textos, porque la cuenta atrás lee `expiresAt`;
+  - tests: `connector-rules.test.ts`, `time-zones.test.ts`, `location-text.test.ts`.
+- **Concepto:** **preguntar solo cuando algo se pierde.** Una confirmación que aparece siempre deja de leerse.
+
 ## Pendientes
 
 | Tema | Quién decide | Dónde impacta |
@@ -173,4 +281,5 @@ Cómo arrancarlo: con el backend de Docker en marcha (`AGENTS.md` §4), `pnpm --
 | Listado de atención con los campos de cada pedido en una sola petición, si la lista crece | Tech lead | `GET …/attention` (D-114, D-140) |
 | CSP completa con *nonces* y `Strict-Transport-Security` al desplegar | Architect + vibe coder | `next.config.ts` (D-145) |
 | Tests de las pantallas en un navegador (Playwright o similar) contra el backend de Docker | Tech lead + vibe coder | `apps/admin` |
-| Marca del panel: logo, colores y plantilla de la pegatina del QR | Tech lead (negocio) | `globals.css`, `qr-card.tsx` (D-143) |
+| Marca del panel: logo, colores y plantilla de la pegatina del QR | Tech lead (negocio) | `globals.css`, `qr-sticker.tsx` (D-143, D-149) |
+| Ruta para borrar una ubicación (`DELETE …/locations/:id`) y qué pasa con sus impresoras y conectores | Tech lead | API del admin, contrato, `location-dialog.tsx` (D-151) |

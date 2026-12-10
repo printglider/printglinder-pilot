@@ -1,7 +1,17 @@
 import type { AdminOrderResponse } from '@selfprint/api-contract';
 import { describe, expect, it } from 'vitest';
 import { ERROR_TEXT } from '@/lib/api/error-messages';
-import { actorLabel, availableResolutions, getOrderError, resolveOrderError, staleOrderAfter } from './resolution';
+import {
+  actorLabel,
+  availableResolutions,
+  decisionText,
+  getOrderError,
+  jobErrorText,
+  latestJob,
+  orderProblem,
+  resolveOrderError,
+  staleOrderAfter,
+} from './resolution';
 
 const ID = '01930000-0000-7000-8000-0000000000aa';
 
@@ -77,6 +87,80 @@ describe('actorLabel', () => {
     expect(actorLabel('user:other', 'me')).toBe('Shop staff');
     expect(actorLabel('agent:123', 'me')).toBe('Connector');
     expect(actorLabel('customer-payment', 'me')).toBe('Customer');
-    expect(actorLabel('sweep:abandoned', 'me')).toBe('Self Print');
+    expect(actorLabel('sweep:abandoned', 'me')).toBe('PrintGlider');
+  });
+});
+
+const job = (attempt: number, state: AdminOrderResponse['jobs'][number]['state'], done: number | null, errorCode: string | null = null) => ({
+  attempt,
+  state,
+  expectedImpressions: 40,
+  impressionsCompleted: done,
+  errorCode,
+  dispatchedAt: '2026-12-09T15:02:00.000Z',
+});
+
+describe('what went wrong, in plain words', () => {
+  it('takes the latest attempt, whatever the order of the list', () => {
+    expect(latestJob({ jobs: [job(2, 'FAILED', 3), job(1, 'DONE', 40)] })?.attempt).toBe(2);
+    expect(latestJob({ jobs: [] })).toBeNull();
+  });
+
+  it('says how many sides came out of a partly printed order, and why it stopped', () => {
+    const partial = { ...order('PARTIAL', held), jobs: [job(1, 'FAILED', 30, 'media-jam')] };
+    expect(orderProblem(partial)).toBe('Only 30 of 40 sides came out on Front desk. The printer says: paper jam.');
+    expect(orderProblem({ ...partial, jobs: [job(1, 'FAILED', null)] })).toBe('Only part of it came out on Front desk.');
+  });
+
+  it('tells a failed print from one the printer could not confirm, or one that never reached it', () => {
+    const base = order('NEEDS_ATTENTION', held);
+    expect(orderProblem({ ...base, jobs: [job(1, 'FAILED', 0, 'media-empty-error')] })).toBe(
+      'Printing stopped on Front desk before the end. The printer says: out of paper.',
+    );
+    expect(orderProblem({ ...base, jobs: [job(1, 'UNKNOWN', null, 'connection-lost')] })).toBe(
+      "Front desk couldn't confirm that it printed. The connector lost the connection to the printer.",
+    );
+    expect(orderProblem({ ...base, jobs: [job(1, 'REJECTED', null, 'DEVICE_MISMATCH')] })).toBe("Front desk didn't print it. Another printer answered at its address.");
+    expect(orderProblem(base)).toBe('It never reached Front desk.');
+  });
+
+  it("shows a printer's own code as it comes when it isn't a common one", () => {
+    expect(jobErrorText('AGENT_REVOKED')).toBe('Its connector was revoked before it finished.');
+    expect(jobErrorText('job-hold-until-specified')).toBe('The printer says: job-hold-until-specified.');
+    expect(jobErrorText('toString')).toBe('The printer says: toString.');
+  });
+});
+
+describe('decisionText (D-113)', () => {
+  const needs = { ...order('NEEDS_ATTENTION', held), jobs: [job(1, 'FAILED', 0)] };
+
+  it('says the amount and that charging or releasing cannot be undone', () => {
+    expect(decisionText('CAPTURE', needs)).toEqual({
+      label: 'Charge $5.35',
+      question: "Charge $5.35 to the customer's card? You can't undo this.",
+      confirm: 'Charge $5.35',
+      done: 'Charged $5.35 for ABC123.',
+    });
+    expect(decisionText('VOID', needs)).toEqual({
+      label: 'Release the money',
+      question: "Release $5.35? The customer pays nothing. You can't undo this.",
+      confirm: 'Release $5.35',
+      done: 'Released $5.35 for ABC123. The customer paid nothing.',
+    });
+    expect(decisionText('REPRINT', needs)).toMatchObject({
+      question: 'Send ABC123 to Front desk again? The money stays on hold until it prints.',
+      done: 'ABC123 is back in the queue for Front desk.',
+    });
+  });
+
+  it('warns how much came out before charging the full amount of a partly printed order', () => {
+    const partial = { ...order('PARTIAL', held), jobs: [job(1, 'FAILED', 30)] };
+    expect(decisionText('CAPTURE', partial).question).toBe("Charge the full $5.35? Only 30 of 40 sides came out. You can't undo this.");
+  });
+
+  it('without money on hold, charging marks it as printed and releasing cancels it', () => {
+    const notHeld = order('NEEDS_ATTENTION', null);
+    expect(decisionText('CAPTURE', notHeld)).toMatchObject({ label: 'Mark as printed', question: 'Mark ABC123 as printed? No money is on hold, so nobody is charged.' });
+    expect(decisionText('VOID', notHeld)).toMatchObject({ label: 'Cancel the order', done: 'ABC123 is canceled.' });
   });
 });

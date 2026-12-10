@@ -37,3 +37,17 @@ export function attentionTotal(report: AttentionResponse): number {
 export function attentionOrderIds(report: AttentionResponse): string[] {
   return [...new Set(ATTENTION_SECTIONS.flatMap((section) => report[section].orderIds))];
 }
+
+/**
+ * The line under the "Needs you" number of the overview. Decisions first: they hold a customer's money.
+ * "orders wait for your decision", "1 to decide, 2 to look at", "Nothing waits for you".
+ */
+export function needsYouNote(report: AttentionResponse): string {
+  const total = attentionTotal(report);
+  const decisions = report.awaitingDecision.count;
+  const others = total - decisions;
+  if (total === 0) return 'Nothing waits for you';
+  if (others === 0) return decisions === 1 ? 'order waits for your decision' : 'orders wait for your decision';
+  if (decisions === 0) return others === 1 ? 'thing to look at below' : 'things to look at below';
+  return `${decisions} to decide, ${others} to look at`;
+}

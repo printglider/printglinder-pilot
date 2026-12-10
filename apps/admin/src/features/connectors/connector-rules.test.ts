@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ERROR_TEXT } from '@/lib/api/error-messages';
 import {
-  agentStatusHelp,
   canLinkDevice,
   canSearch,
   createAgentError,
@@ -11,15 +10,21 @@ import {
   parseProbeInput,
   revokeSummary,
   searchBlockedReason,
+  connectorCounts,
+  connectorState,
+  connectorsNote,
+  connectorDetail,
+  connectorsForList,
+  connectorsSummary,
+  emptyLocationHint,
+  locationConnector,
+  newCodeWarning,
+  printerSettingsUrl,
+  revokeConsequences,
+  withNewCode,
 } from './connector-rules';
 
-describe('connector status (D-118)', () => {
-  it('tells online from offline only for a paired connector', () => {
-    expect(agentStatusHelp({ online: true, status: 'PAIRED' })).toContain('Connected');
-    expect(agentStatusHelp({ online: false, status: 'PAIRED' })).toContain('Offline');
-    expect(agentStatusHelp({ online: false, status: 'PAIRING_EXPIRED' })).toContain('expired');
-  });
-
+describe('revoking a connector (D-118)', () => {
   it('sums up a revocation, leaving out what is zero', () => {
     expect(revokeSummary({ detachedPrinters: 0, unfinishedJobs: 0 })).toBe('Connector revoked.');
     expect(revokeSummary({ detachedPrinters: 1, unfinishedJobs: 0 })).toBe('Connector revoked. 1 printer is left without a connector.');
@@ -97,5 +102,140 @@ describe('connector errors', () => {
     [createAgentError('INTERNAL_ERROR'), ERROR_TEXT.unexpected],
   ])('%s', (actual, expected) => {
     expect(actual).toBe(expected);
+  });
+});
+
+describe('connectorState', () => {
+  const NOW = Date.parse('2026-12-10T15:00:00Z');
+  const later = '2026-12-10T15:10:00Z';
+  const earlier = '2026-12-10T14:50:00Z';
+
+  it('online connectors pulse and offer to find printers', () => {
+    expect(connectorState({ status: 'PAIRED', online: true, pairingExpiresAt: null }, NOW)).toMatchObject({ tone: 'ok', live: true, next: 'find' });
+    expect(connectorState({ status: 'PAIRED', online: false, pairingExpiresAt: null }, NOW)).toMatchObject({ tone: 'bad', label: 'Offline', next: 'open' });
+  });
+
+  it('a waiting code reads as expired once its time is up, before the sweep renames it', () => {
+    expect(connectorState({ status: 'WAITING_FOR_PAIRING', online: false, pairingExpiresAt: later }, NOW)).toMatchObject({ label: 'Waiting to pair', next: 'code' });
+    expect(connectorState({ status: 'WAITING_FOR_PAIRING', online: false, pairingExpiresAt: earlier }, NOW)).toMatchObject({ label: 'Code expired', next: 'code' });
+    expect(connectorState({ status: 'PAIRING_EXPIRED', online: false, pairingExpiresAt: earlier }, NOW)).toMatchObject({ label: 'Code expired' });
+    expect(connectorState({ status: 'REVOKED', online: false, pairingExpiresAt: null }, NOW)).toMatchObject({ label: 'Revoked', next: 'open' });
+  });
+
+  it('sums them up for the menu, without the revoked ones', () => {
+    const online = { status: 'PAIRED' as const, online: true, pairingExpiresAt: null };
+    const offline = { status: 'PAIRED' as const, online: false, pairingExpiresAt: null };
+    const waiting = { status: 'WAITING_FOR_PAIRING' as const, online: false, pairingExpiresAt: later };
+    const revoked = { status: 'REVOKED' as const, online: false, pairingExpiresAt: null };
+    expect(connectorsSummary([], NOW)).toEqual({ tone: 'idle', text: 'No connectors yet' });
+    expect(connectorsSummary([revoked], NOW)).toEqual({ tone: 'idle', text: 'No connectors yet' });
+    expect(connectorsSummary([online], NOW)).toEqual({ tone: 'ok', text: '1 connector online' });
+    expect(connectorsSummary([online, waiting, revoked], NOW)).toEqual({ tone: 'warn', text: '1 connector online, 1 to pair' });
+    expect(connectorsSummary([online, offline], NOW)).toEqual({ tone: 'bad', text: '1 connector online, 1 offline' });
+    expect(connectorsSummary([online, online, waiting], NOW)).toEqual({ tone: 'warn', text: '2 connectors online, 1 to pair' });
+    expect(connectorsSummary([waiting, waiting], NOW)).toEqual({ tone: 'idle', text: '2 connectors to pair' });
+  });
+
+  it('names the connectors that need something, for the overview', () => {
+    const agent = (name: string, status: 'PAIRED' | 'WAITING_FOR_PAIRING', online: boolean) => ({ name, status, online, pairingExpiresAt: later });
+    expect(connectorsNote([], NOW)).toBe('Add one on a PC at each location.');
+    expect(connectorsNote([agent('Front PC', 'PAIRED', true)], NOW)).toBe('It is sending orders.');
+    expect(connectorsNote([agent('Front PC', 'PAIRED', true), agent('Gables PC', 'WAITING_FOR_PAIRING', false)], NOW)).toBe('Gables PC is waiting to pair.');
+    expect(connectorsNote([agent('A', 'PAIRED', false), agent('B', 'PAIRED', false), agent('C', 'PAIRED', false)], NOW)).toBe(
+      'A is offline. B is offline. 1 more needs a look.',
+    );
+  });
+
+  it('counts online, offline and to pair, leaving revoked ones out', () => {
+    const agents = [
+      { status: 'PAIRED' as const, online: true, pairingExpiresAt: null },
+      { status: 'PAIRED' as const, online: false, pairingExpiresAt: null },
+      { status: 'PAIRING_EXPIRED' as const, online: false, pairingExpiresAt: earlier },
+      { status: 'REVOKED' as const, online: false, pairingExpiresAt: null },
+    ];
+    expect(connectorCounts(agents, NOW)).toEqual({ active: 3, online: 1, offline: 1, toPair: 1 });
+  });
+
+  it('finds the connector of a location, the online one first and never a revoked one', () => {
+    const at = (name: string, locationId: string, status: 'PAIRED' | 'REVOKED' | 'WAITING_FOR_PAIRING', online: boolean) => ({
+      name,
+      status,
+      online,
+      pairingExpiresAt: later,
+      location: { id: locationId, name: locationId },
+    });
+    const agents = [at('Old', 'brickell', 'REVOKED', false), at('Spare', 'brickell', 'WAITING_FOR_PAIRING', false), at('Front', 'brickell', 'PAIRED', true)];
+    expect(locationConnector(agents, 'brickell', NOW)?.name).toBe('Front');
+    expect(locationConnector(agents.slice(0, 2), 'brickell', NOW)?.name).toBe('Spare');
+    expect(locationConnector(agents.slice(0, 1), 'brickell', NOW)).toBeNull();
+    expect(locationConnector(agents, 'gables', NOW)).toBeNull();
+  });
+
+  it('tells an empty location its next step', () => {
+    expect(emptyLocationHint(null).next).toBe('setup');
+    expect(emptyLocationHint({ name: 'Front PC', kind: 'offline' }).next).toBe('open');
+    expect(emptyLocationHint({ name: 'Front PC', kind: 'online' })).toEqual({ text: 'No printers here yet. Front PC can look for them on its network.', next: 'add' });
+    expect(emptyLocationHint({ name: 'Gables PC', kind: 'waiting' })).toEqual({
+      text: 'No printers here yet. Pair Gables PC first, then add the printers it finds.',
+      next: 'pair',
+    });
+  });
+
+  it('says when a connector was seen, or until when its code works', () => {
+    const seen = new Date(NOW - 3 * 60_000).toISOString();
+    expect(connectorDetail({ status: 'PAIRED', online: true, pairingExpiresAt: null, lastSeenAt: seen }, NOW)).toBe('Seen 3 minutes ago.');
+    expect(connectorDetail({ status: 'PAIRED', online: false, pairingExpiresAt: null, lastSeenAt: seen }, NOW)).toMatch(/^Last seen 3 minutes ago\. The shop/);
+    expect(connectorDetail({ status: 'WAITING_FOR_PAIRING', online: false, pairingExpiresAt: later, lastSeenAt: null }, NOW)).toMatch(/^Its code works until /);
+    expect(connectorDetail({ status: 'REVOKED', online: false, pairingExpiresAt: null, lastSeenAt: seen }, NOW)).toBe("It can't connect again.");
+  });
+
+  it('lists the revoked connectors last, keeping the order of the others', () => {
+    const agents = [{ name: 'A', status: 'REVOKED' }, { name: 'B', status: 'PAIRED' }, { name: 'C', status: 'WAITING_FOR_PAIRING' }] as const;
+    expect(connectorsForList(agents).map((agent) => agent.name)).toEqual(['B', 'C', 'A']);
+  });
+
+  it('says what revoking does before it happens', () => {
+    const location = { id: 'brickell', name: 'Brickell' };
+    const two = [
+      { id: '1', name: 'Front desk' },
+      { id: '2', name: 'Lobby' },
+    ];
+    expect(revokeConsequences({ status: 'PAIRED', printers: two, location })[0]).toBe(
+      'Its 2 printers take no orders until you link them to another connector at Brickell.',
+    );
+    expect(revokeConsequences({ status: 'PAIRED', printers: two.slice(0, 1), location })[0]).toBe(
+      'Its printer takes no orders until you link it to another connector at Brickell.',
+    );
+    expect(revokeConsequences({ status: 'WAITING_FOR_PAIRING', printers: [], location })[0]).toBe('Its pairing code stops working right away.');
+  });
+
+  it('links only to a bare printer address, never to what the network could slip in', () => {
+    expect(printerSettingsUrl('192.168.1.50')).toBe('http://192.168.1.50');
+    expect(printerSettingsUrl('printer.local:8080')).toBe('http://printer.local:8080');
+    expect(printerSettingsUrl('evil.com/path')).toBeNull();
+    expect(printerSettingsUrl('user@evil.com')).toBeNull();
+    expect(printerSettingsUrl('javascript:alert(1)')).toBeNull();
+    expect(printerSettingsUrl('"><script>')).toBeNull();
+  });
+
+  it('asks before a new code only when it stops something', () => {
+    expect(newCodeWarning({ status: 'PAIRED', online: true, pairingExpiresAt: null }, NOW)?.destructive).toBe(true);
+    expect(newCodeWarning({ status: 'WAITING_FOR_PAIRING', online: false, pairingExpiresAt: later }, NOW)).toEqual({
+      text: 'The code you have now stops working.',
+      destructive: false,
+    });
+    expect(newCodeWarning({ status: 'WAITING_FOR_PAIRING', online: false, pairingExpiresAt: '2026-12-10T14:00:00Z' }, NOW)).toBeNull();
+    expect(newCodeWarning({ status: 'PAIRING_EXPIRED', online: false, pairingExpiresAt: null }, NOW)).toBeNull();
+  });
+
+  it('marks only the connector with the new code as waiting for it', () => {
+    const agents = [
+      { id: 'a', status: 'PAIRED', pairingExpiresAt: null },
+      { id: 'b', status: 'PAIRED', pairingExpiresAt: null },
+    ] as const;
+    expect(withNewCode(agents, { agentId: 'b', expiresAt: later })).toEqual([
+      { id: 'a', status: 'PAIRED', pairingExpiresAt: null },
+      { id: 'b', status: 'WAITING_FOR_PAIRING', pairingExpiresAt: later },
+    ]);
   });
 });

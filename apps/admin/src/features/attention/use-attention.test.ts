@@ -1,6 +1,6 @@
 import type { AttentionResponse } from '@selfprint/api-contract';
 import { describe, expect, it } from 'vitest';
-import { attentionOrderIds, attentionTotal } from './use-attention';
+import { attentionOrderIds, attentionTotal, needsYouNote } from './use-attention';
 
 const empty = { count: 0, orderIds: [] };
 const report: AttentionResponse = {
@@ -19,5 +19,14 @@ describe('attention', () => {
 
   it('loads each order once, even when it is in two sections', () => {
     expect(attentionOrderIds(report)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('says under the number what waits: decisions first', () => {
+    const none = { awaitingDecision: empty, authorizationsExpiring: empty, settlementsFailed: empty, documentsStuck: empty, jobsUnacknowledged: empty };
+    expect(needsYouNote(none)).toBe('Nothing waits for you');
+    expect(needsYouNote({ ...none, awaitingDecision: { count: 1, orderIds: ['a'] } })).toBe('order waits for your decision');
+    expect(needsYouNote({ ...none, awaitingDecision: { count: 2, orderIds: ['a', 'b'] } })).toBe('orders wait for your decision');
+    expect(needsYouNote({ ...none, documentsStuck: { count: 1, orderIds: ['c'] } })).toBe('thing to look at below');
+    expect(needsYouNote(report)).toBe('12 to decide, 2 to look at');
   });
 });

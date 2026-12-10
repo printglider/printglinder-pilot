@@ -51,7 +51,7 @@ export const PriceForm = z
       ctx.addIssue({
         code: 'custom',
         path: ['rows'],
-        message: 'Offer at least one paper size and color. To stop taking orders, disable the printer.',
+        message: 'Offer at least one paper size. To stop orders for a while, turn the printer off instead.',
       });
     }
   });
