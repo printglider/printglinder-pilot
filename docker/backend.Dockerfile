@@ -28,7 +28,7 @@ COPY packages/qr-token/package.json packages/qr-token/
 COPY packages/storage/package.json packages/storage/
 # The pnpm store lives in a BuildKit cache that survives rebuilds: adding one dependency
 # downloads only that one, not everything again.
-RUN --mount=type=cache,id=pnpm-store,target=/pnpm-store pnpm install --frozen-lockfile --store-dir /pnpm-store
+RUN pnpm install --frozen-lockfile
 
 # 2) Source code, then compile the API with SWC (the doc-worker runs its TypeScript directly).
 COPY packages packages
