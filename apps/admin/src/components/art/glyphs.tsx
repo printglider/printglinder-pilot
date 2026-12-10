@@ -12,15 +12,26 @@ import { cn } from '@/lib/utils';
 /** The light on a drawn device, by tone: green, amber, red or off. */
 export const LED_COLOR: Record<Tone, string> = { ok: '#2bd47d', warn: '#f2b544', bad: '#f0444b', idle: '#8995a1' };
 
-/** The PrintGlider mark: a paper plane on teal, as in the menu and the sign-in. */
+/**
+ * The PrintGlider paper plane, the only drawing of the logo, in a 24-unit box: BrandMark shows it beside the name, and
+ * the order's journey (OrderFlow) inside its own drawing. Alone, with nothing around it (D-154), and in brand tokens
+ * rather than fixed colours, so it reads the same on the dark menu and on white.
+ */
+export function BrandPlane() {
+  return (
+    <>
+      <path d="M2.5 11.2 21 3.5l-6.6 17-3.1-7.4z" className="fill-sidebar-primary" />
+      <path d="M11.3 13.1 21 3.5" className="stroke-sidebar-primary-foreground" strokeWidth="1.4" fill="none" />
+    </>
+  );
+}
+
+/** The PrintGlider mark beside its name, in the menu and the sign-in. */
 export function BrandMark({ className }: { className?: string }) {
   return (
-    <span aria-hidden className={cn('bg-sidebar-primary grid size-8 shrink-0 place-items-center rounded-[9px]', className)}>
-      <svg width="18" height="18" viewBox="0 0 24 24">
-        <path d="M2.5 11.2 21 3.5l-6.6 17-3.1-7.4z" fill="#ffffff" />
-        <path d="M11.3 13.1 21 3.5" stroke="#0d2339" strokeWidth="1.4" fill="none" />
-      </svg>
-    </span>
+    <svg aria-hidden viewBox="0 0 24 24" className={cn('size-7 shrink-0', className)}>
+      <BrandPlane />
+    </svg>
   );
 }
 

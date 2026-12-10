@@ -167,7 +167,7 @@ Cómo arrancarlo: con el backend de Docker en marcha (`AGENTS.md` §4), `pnpm --
 - **Concepto:** **un dato, un sitio.** Si dos distintivos dicen lo mismo, el segundo no informa y esconde lo que de verdad falta.
 
 ### D-149 · Diseño del admin «Papel y tinta»: secciones planas, estado en una línea y un diálogo por cambio
-- **Estado:** Reemplazada por D-152 en el menú: Locations y Printers son ahora dos pestañas. Lo demás sigue igual.
+- **Estado:** Reemplazada por D-152 en el menú: Locations y Printers son ahora dos pestañas. Y por D-154 en la marca: el avión va sin cuadro y se dibuja en `BrandPlane`. Lo demás sigue igual.
 - **Qué:**
   - **decisión del fundador (10 dic 2026):** se aplica al piloto la propuesta de diseño «Papel y tinta» (lienzo v2, sin cajas);
   - **sin tarjetas con contorno.** Cada pantalla es una hoja con secciones planas (`Section`): título, una línea y sus acciones a la derecha. Separan líneas finas (`DetailList`, tablas a todo el ancho). Solo lo que de verdad es papel lleva sombra (`paper-sheet`: la pegatina del QR y las hojas de precios). Se borran `card.tsx`, `alert.tsx`, `status-badges.tsx` y `step-section.tsx`;
@@ -342,6 +342,22 @@ Cómo arrancarlo: con el backend de Docker en marcha (`AGENTS.md` §4), `pnpm --
   - tests: `printer-address.test.ts`, `find-printer-rules.test.ts`, `printer-rules.test.ts` y `connector-rules.test.ts`.
 - **Concepto:** **comprobar antes de guardar, y decir el riesgo cuando no se puede.** Una dirección que nadie comprobó es una apuesta: si la tienda la elige, que sea sabiendo lo que se juega.
 
+### D-154 · El logo y los iconos, sin nada que los encierre
+- **Qué:**
+  - **decisión del fundador (10 dic 2026):** el logo deja el cuadrado turquesa que lo rodeaba. Queda el avión de papel solo, turquesa y con su pliegue azul oscuro. Es el mismo junto al nombre, en el menú (fondo azul oscuro) y en las pantallas centradas (entrar, elegir tienda y errores, sobre blanco), y en el dibujo del recorrido de un pedido de la guía de Connectors, que lo tenía dentro de un círculo turquesa;
+  - el avión se dibuja en un solo sitio (`BrandPlane`), con los colores de los tokens (`--sidebar-primary` y `--sidebar-primary-foreground`), no con valores fijos;
+  - por la misma razón, los iconos decorativos pierden su círculo de fondo: el pin de cada ubicación y los iconos de las pantallas vacías de Locations y Printers;
+  - conservan su forma los elementos en los que la forma informa: el número de cada paso, en su círculo (en los pasos de una impresora, el círculo se pone verde con una marca al completarse), las casillas del código de emparejamiento (un carácter en cada una, para copiarlo sin errores) y la inicial del usuario.
+- **Dónde:** `src/components/art/glyphs.tsx` (`BrandPlane` y `BrandMark`, que usan `shop-shell.tsx` y `centered-panel.tsx`), `src/components/art/scenes.tsx` (`MarkGlyph`, en `OrderFlow`), `src/features/locations/locations-page.tsx` y `src/features/printers/printers-page.tsx` (`Empty`).
+- **Por qué:** D-149 quitó las cajas de las secciones y de los estados, pero el logo seguía dentro de un cuadro en todas las pantallas y dentro de un círculo en la guía. El fundador no quiere nada encerrado.
+- **Objetivo:** que ninguna pantalla encierre un adorno en una caja. La identidad la dan la forma y el color del avión.
+- **Alternativa descartada:**
+  - **un cuadro más claro o con un borde fino:** sigue siendo una caja.
+- **Si cambia el requisito:**
+  - la marca definitiva sigue en Pendientes. Un logo nuevo solo cambia `BrandPlane`;
+  - si algún día se añade un icono para la pantalla de inicio del móvil, ese sí necesita fondo, porque el sistema lo recorta en un cuadrado. Hoy el admin no tiene ninguno.
+- **Concepto:** **la marca, sin marco.** Un logo que se reconoce por su forma no necesita un recuadro que lo sostenga.
+
 ## Pendientes
 
 | Tema | Quién decide | Dónde impacta |
@@ -350,7 +366,7 @@ Cómo arrancarlo: con el backend de Docker en marcha (`AGENTS.md` §4), `pnpm --
 | Listado de atención con los campos de cada pedido en una sola petición, si la lista crece | Tech lead | `GET …/attention` (D-114, D-140) |
 | CSP completa con *nonces* y `Strict-Transport-Security` al desplegar | Architect + vibe coder | `next.config.ts` (D-145) |
 | Tests de las pantallas en un navegador (Playwright o similar) contra el backend de Docker | Tech lead + vibe coder | `apps/admin` |
-| Marca del panel: logo, colores y plantilla de la pegatina del QR | Tech lead (negocio) | `globals.css`, `qr-sticker.tsx` (D-143, D-149) |
+| Marca del panel: logo, colores y plantilla de la pegatina del QR | Tech lead (negocio) | `globals.css`, `glyphs.tsx` (`BrandPlane`), `qr-sticker.tsx` (D-143, D-149, D-154) |
 | Ruta para borrar una ubicación (`DELETE …/locations/:id`) y qué pasa con sus impresoras y conectores | Tech lead | API del admin, contrato, `location-dialog.tsx` (D-151) |
 | Ilustraciones del panel generadas con Meshy: si se usan y con qué cuenta | Fundador | `src/components/art/` (D-149) |
 | Impresoras sin IPP (puerto 9100, LPD, colas de Windows o CUPS): el contrato y el protocolo solo aceptan `ipp://` e `ipps://` (§8) | Tech lead | `PROTOCOL.md` §8, contrato (`ippUri`, `ProbeTarget`), conector (D-153) |

@@ -104,9 +104,7 @@ export function LocationsPage() {
 function NoLocations({ onAdd }: { onAdd: () => void }) {
   return (
     <div className="border-hairline grid justify-items-start gap-3 border-y py-10">
-      <span className="bg-primary-soft text-primary-strong grid size-11 place-items-center rounded-full">
-        <MapPinIcon className="size-5" aria-hidden />
-      </span>
+      <MapPinIcon className="text-primary-strong size-7" aria-hidden />
       <h2 className="text-lg font-semibold">Add your first location</h2>
       <p className="text-muted-foreground max-w-xl">
         A location is a place with printers, like a store or a library branch. Its address sets the sales tax and its time zone.
@@ -147,10 +145,8 @@ function LocationSection({
     // Its id is where a link to the location lands (locationPath).
     <section id={`location-${location.id}`} aria-labelledby={headingId} className="grid scroll-mt-24 gap-4">
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-        <div className="flex min-w-0 items-start gap-3">
-          <span className="bg-primary-soft text-primary-strong mt-0.5 grid size-9 shrink-0 place-items-center rounded-full">
-            <MapPinIcon className="size-4" aria-hidden />
-          </span>
+        <div className="flex min-w-0 items-start gap-2.5">
+          <MapPinIcon className="text-primary-strong mt-1 size-5 shrink-0" aria-hidden />
           <div className="grid min-w-0 gap-0.5">
             <h2 id={headingId} className="text-lg font-semibold">
               {location.name}

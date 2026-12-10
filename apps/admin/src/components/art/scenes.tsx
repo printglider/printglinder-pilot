@@ -4,7 +4,7 @@ import { FileTextIcon } from 'lucide-react';
 import { useId } from 'react';
 import type { Tone } from '@/lib/tone';
 import { cn } from '@/lib/utils';
-import { ConnectorGlyph, LED_COLOR, PrinterGlyph } from './glyphs';
+import { BrandPlane, ConnectorGlyph, LED_COLOR, PrinterGlyph } from './glyphs';
 
 /**
  * Bigger drawings for empty states and dialogs. Decorative: each one sits beside text that says the same, so they
@@ -152,10 +152,9 @@ function MarkGlyph() {
   return (
     <svg width="56" height="56" viewBox="0 0 48 48" aria-hidden>
       <ellipse cx="24" cy="45" rx="13" ry="2" fill="#0b1723" opacity=".08" />
-      <circle cx="24" cy="22" r="17" fill="#16bbbc" />
-      <g transform="translate(13.5 11.5) scale(.9)">
-        <path d="M2.5 11.2 21 3.5l-6.6 17-3.1-7.4z" fill="#ffffff" />
-        <path d="M11.3 13.1 21 3.5" stroke="#16bbbc" strokeWidth="1.4" fill="none" />
+      {/* The plane alone, as beside the name (D-154), centred where the circle around it used to be. */}
+      <g transform="translate(5.2 2.8) scale(1.6)">
+        <BrandPlane />
       </g>
     </svg>
   );

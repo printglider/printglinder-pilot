@@ -97,7 +97,7 @@ export function PrintersPage() {
       {printers.data && locations.data ? (
         allLocations.length === 0 ? (
           <Empty
-            icon={<MapPinIcon className="size-5" aria-hidden />}
+            icon={<MapPinIcon className="size-7" aria-hidden />}
             title="Add your first location"
             text="Every printer belongs to a location, like a store or a library branch. Its address sets the sales tax and its time zone."
             action={
@@ -113,7 +113,7 @@ export function PrintersPage() {
           />
         ) : allPrinters.length === 0 ? (
           <Empty
-            icon={<PrinterIcon className="size-5" aria-hidden />}
+            icon={<PrinterIcon className="size-7" aria-hidden />}
             title="Add your first printer"
             text="The connector at its location finds it on the network, or you type its address. Then it gets prices and its QR sticker."
             action={
@@ -230,7 +230,7 @@ export function PrintersPage() {
 function Empty({ icon, title, text, action }: { icon: ReactNode; title: string; text: string; action: ReactNode }) {
   return (
     <div className="border-hairline grid justify-items-start gap-3 border-y py-10">
-      <span className="bg-primary-soft text-primary-strong grid size-11 place-items-center rounded-full">{icon}</span>
+      <span className="text-primary-strong">{icon}</span>
       <h2 className="text-lg font-semibold">{title}</h2>
       <p className="text-muted-foreground max-w-xl">{text}</p>
       {action}
