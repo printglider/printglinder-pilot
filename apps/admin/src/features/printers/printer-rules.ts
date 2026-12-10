@@ -77,7 +77,9 @@ export function printerReadiness(printer: Readable): PrinterReadiness {
       group: 'look',
       tone: 'warn',
       label: 'Offline',
-      detail: reasons ?? "Its connector isn't reporting it. Check that the shop's PC and the printer are on.",
+      // Without reasons it can be the printer or the PC: the API adds agent-silent only to printers that were not
+      // offline already (D-092), and a printer linked a moment ago has no report yet (D-134).
+      detail: reasons ?? "Its connector can't reach it. Check that the shop's PC and the printer are on, on the same network.",
       detailIsWarning: false,
       fix: null,
       phrase: 'is offline',
@@ -226,6 +228,48 @@ export function printerFromDevice(
     ippUri: device.uri,
     deviceUuid: device.deviceUuid,
   };
+}
+
+/** What a printer is added with when no device was found for it: its name, brand and model, as typed. */
+export interface TypedPrinter {
+  readonly name: string;
+  readonly vendor: PrinterCreateBody['vendor'];
+  readonly model: string;
+  readonly locationId: string;
+}
+
+/**
+ * A printer from what was typed (D-153). With `address`, linked to a typed address through the location's
+ * connector, without a device check: the connector prints to it as typed (D-130). Without it, not linked (D-131).
+ */
+export function typedPrinter(
+  fields: TypedPrinter,
+  address: { readonly agentId: string; readonly uri: string } | null,
+): Pick<PrinterCreateBody, 'name' | 'vendor' | 'model' | 'locationId'> & Partial<Pick<PrinterCreateBody, 'agentId' | 'ippUri' | 'deviceUuid'>> {
+  const model = clip(fields.model);
+  return {
+    name: fields.name.trim(),
+    vendor: fields.vendor,
+    model: model === '' ? null : model,
+    locationId: fields.locationId,
+    ...(address ? { agentId: address.agentId, ippUri: address.uri, deviceUuid: null } : {}),
+  };
+}
+
+/** What to do next after adding a printer (D-153): link it to the real printer, give it prices, then print a test page. */
+export function nextSetupStep(printer: Pick<PrinterResponse, 'linked' | 'prices'>): 'link' | 'prices' | 'test' {
+  if (!printer.linked) return 'link';
+  if (printer.prices.length === 0) return 'prices';
+  return 'test';
+}
+
+/** How long a printer just linked may show Offline before it is news: its connector reports it within a minute or so (D-134). */
+export const FIRST_REPORT_MS = 3 * 60_000;
+
+/** Linked moments ago and not reported yet: "Offline" here means "wait", not "check the PC". */
+export function waitingForFirstReport(printer: Pick<PrinterResponse, 'linked' | 'status' | 'statusChangedAt' | 'createdAt'>, now: number): boolean {
+  if (!printer.linked || printer.status !== 'OFFLINE') return false;
+  return now - Date.parse(printer.statusChangedAt ?? printer.createdAt) < FIRST_REPORT_MS;
 }
 
 /**

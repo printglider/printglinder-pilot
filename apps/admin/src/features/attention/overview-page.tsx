@@ -328,7 +328,7 @@ function PrintersNow() {
         <p className="text-muted-foreground pt-2 text-[13px]">
           And {sorted.length - shown.length} more in{' '}
           <Link href={printersPath(tenantId)} className="text-primary font-semibold hover:underline">
-            Locations &amp; printers
+            Printers
           </Link>
           .
         </p>

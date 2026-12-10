@@ -1,13 +1,10 @@
 'use client';
 
 import type { PrinterResponse } from '@selfprint/api-contract';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { DownloadIcon, EllipsisIcon, LinkIcon, PencilIcon, PrinterIcon, QrCodeIcon, RefreshCwIcon, TagIcon, UnlinkIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
-import { toast } from 'sonner';
 import { Breadcrumbs } from '@/components/app/breadcrumbs';
-import { ConfirmDialog } from '@/components/app/confirm-dialog';
 import { CopyButton } from '@/components/app/copy-button';
 import { DetailItem, DetailList } from '@/components/app/detail-list';
 import { ErrorAlert } from '@/components/app/error-alert';
@@ -25,22 +22,19 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { useApi } from '@/lib/api/api-provider';
-import { errorText } from '@/lib/api/error-messages';
-import { queryKeys } from '@/lib/api/query-keys';
 import { countOf, formatDate, formatWhen } from '@/lib/format';
-import { connectorPath, printersPath } from '@/lib/routes';
+import { connectorPath, locationPath, printersPath } from '@/lib/routes';
 import { useNow } from '@/lib/use-now';
 import { useCanManage, useShop } from '../shops/shop-context';
 import { EditPrinterDialog } from './edit-printer-dialog';
-import { LinkPrinterDialog } from './link-printer-dialog';
+import { LinkPrinterDialog, UnlinkPrinterDialog } from './link-printer-dialog';
 import { PriceSheets } from './price-sheets';
 import { PricesDialog } from './prices-dialog';
 import { PrinterPowerSwitch, usePrinterPower } from './printer-power';
-import { printerModelText, printerPathError, printerReadiness, pricesNote, savePrinterError } from './printer-rules';
+import { printerModelText, printerPathError, printerReadiness, pricesNote } from './printer-rules';
 import { QrPreview, QrStickerDialog, ReissueQrDialog } from './qr-sticker';
 import { TestPageDialog } from './test-page-dialog';
-import { usePrinter, useRefreshPrinters } from './use-printers';
+import { usePrinter } from './use-printers';
 
 export function PrinterPage({ printerId }: { printerId: string }) {
   const { tenantId } = useShop();
@@ -67,9 +61,6 @@ type PageDialog = 'test' | 'edit' | 'prices' | 'qr' | 'reissue' | 'link' | 'unli
 function PrinterView({ printer }: { printer: PrinterResponse }) {
   const { tenantId } = useShop();
   const canManage = useCanManage();
-  const api = useApi();
-  const queryClient = useQueryClient();
-  const refresh = useRefreshPrinters(tenantId);
   const now = useNow(60_000);
   const [dialog, setDialog] = useState<PageDialog | null>(null);
   const power = usePrinterPower(printer, { onAddPrices: () => setDialog('prices') });
@@ -79,29 +70,13 @@ function PrinterView({ printer }: { printer: PrinterResponse }) {
   // A dialog that closes clears only itself: reissuing opens the new sticker as its confirmation closes.
   const openOnly = (which: PageDialog) => (open: boolean) => setDialog((current) => (open ? which : current === which ? null : current));
 
-  const unlink = useMutation({
-    mutationFn: () => api('updatePrinter', { params: { tenantId, printerId: printer.id }, body: { ippUri: null } }),
-    onSuccess: async (updated) => {
-      queryClient.setQueryData(queryKeys.printer(tenantId, printer.id), updated);
-      await refresh();
-      toast.success(`${updated.name} is unlinked.`, { description: "It doesn't take orders until you link it again." });
-    },
-    onError: (error) => toast.error(errorText(error, savePrinterError)),
-  });
-
   const where = [model, printer.agent ? `${model ? 'on' : 'On'} ${printer.agent.name}` : ''].filter(Boolean).join(' ');
 
   return (
     <>
       <PageHeader
         crumbs={
-          <Breadcrumbs
-            items={[
-              { href: printersPath(tenantId), label: 'Locations & printers' },
-              { href: printersPath(tenantId), label: printer.location.name },
-            ]}
-            current={printer.name}
-          />
+          <Breadcrumbs items={[{ href: printersPath(tenantId), label: 'Printers' }]} current={printer.name} />
         }
         media={<PrinterGlyph tone={readiness.tone} shape={printerShape(printer.vendor)} size={64} />}
         title={printer.name}
@@ -149,10 +124,16 @@ function PrinterView({ printer }: { printer: PrinterResponse }) {
                       <TagIcon aria-hidden />
                       {hasPrices ? 'Edit prices' : 'Add prices'}
                     </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => setDialog(printer.ippUri ? 'unlink' : 'link')}>
-                      {printer.ippUri ? <UnlinkIcon aria-hidden /> : <LinkIcon aria-hidden />}
-                      {printer.ippUri ? 'Unlink…' : 'Link to a printer'}
+                    <DropdownMenuItem onSelect={() => setDialog('link')}>
+                      <LinkIcon aria-hidden />
+                      {printer.linked ? 'Change where it prints' : 'Link to a printer'}
                     </DropdownMenuItem>
+                    {printer.ippUri ? (
+                      <DropdownMenuItem onSelect={() => setDialog('unlink')}>
+                        <UnlinkIcon aria-hidden />
+                        Unlink…
+                      </DropdownMenuItem>
+                    ) : null}
                     <DropdownMenuSeparator />
                     <DropdownMenuItem variant="destructive" onSelect={() => setDialog('reissue')}>
                       <RefreshCwIcon aria-hidden />
@@ -204,15 +185,23 @@ function PrinterView({ printer }: { printer: PrinterResponse }) {
               )}
             </DetailItem>
             <DetailItem term="Location">
-              <Link href={printersPath(tenantId)} className="text-primary font-semibold underline-offset-4 hover:underline">
+              <Link href={locationPath(tenantId, printer.location.id)} className="text-primary font-semibold underline-offset-4 hover:underline">
                 {printer.location.name}
               </Link>
             </DetailItem>
             <DetailItem term="Device address">
               {printer.ippUri ? (
                 <>
-                  <span className="font-mono text-[13px]">{printer.ippUri}</span>
+                  <span className="font-mono text-[13px] break-all">{printer.ippUri}</span>
                   <CopyButton text={printer.ippUri} label="Copy device address" />
+                  <OwnerOnly>
+                    {(allowed) => (
+                      <Button variant="outline" size="sm" disabled={!allowed} onClick={() => setDialog('link')}>
+                        <LinkIcon aria-hidden />
+                        {printer.linked ? 'Change' : 'Link it'}
+                      </Button>
+                    )}
+                  </OwnerOnly>
                 </>
               ) : (
                 <>
@@ -262,18 +251,10 @@ function PrinterView({ printer }: { printer: PrinterResponse }) {
       <TestPageDialog printer={printer} power={power} open={dialog === 'test'} onOpenChange={openOnly('test')} />
       <EditPrinterDialog printer={printer} open={dialog === 'edit'} onOpenChange={openOnly('edit')} />
       <PricesDialog printer={printer} open={dialog === 'prices'} onOpenChange={openOnly('prices')} />
-      <QrStickerDialog printer={printer} open={dialog === 'qr'} onOpenChange={openOnly('qr')} />
+      <QrStickerDialog printer={printer} open={dialog === 'qr'} onOpenChange={openOnly('qr')} onReissue={() => setDialog('reissue')} />
       <ReissueQrDialog printer={printer} open={dialog === 'reissue'} onOpenChange={openOnly('reissue')} onReissued={() => setDialog('qr')} />
       <LinkPrinterDialog printer={printer} open={dialog === 'link'} onOpenChange={openOnly('link')} />
-      <ConfirmDialog
-        open={dialog === 'unlink'}
-        onOpenChange={openOnly('unlink')}
-        title={`Unlink ${printer.name}?`}
-        description="It stops taking orders until you link it again. Its QR sticker and prices stay."
-        confirmLabel="Unlink"
-        destructive
-        onConfirm={() => unlink.mutateAsync()}
-      />
+      <UnlinkPrinterDialog printer={printer} open={dialog === 'unlink'} onOpenChange={openOnly('unlink')} />
     </>
   );
 }

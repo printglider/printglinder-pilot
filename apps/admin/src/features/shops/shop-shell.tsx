@@ -1,7 +1,7 @@
 'use client';
 
 import type { AdminMeResponse } from '@selfprint/api-contract';
-import { Building2Icon, ChevronsUpDownIcon, LogOutIcon, PlugIcon, PrinterIcon, ReceiptTextIcon, StoreIcon, type LucideIcon } from 'lucide-react';
+import { Building2Icon, ChevronsUpDownIcon, LogOutIcon, MapPinIcon, PlugIcon, PrinterIcon, ReceiptTextIcon, StoreIcon, type LucideIcon } from 'lucide-react';
 import type { Route } from 'next';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -24,7 +24,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useAdminSession } from '@/lib/auth';
 import { API_URL } from '@/lib/config';
 import { ROLE_LABEL } from '@/lib/labels';
-import { connectorsPath, historyPath, printersPath, settingsPath, shopPath } from '@/lib/routes';
+import { connectorsPath, historyPath, locationsPath, printersPath, settingsPath, shopPath } from '@/lib/routes';
 import { useNow } from '@/lib/use-now';
 import { cn } from '@/lib/utils';
 import { attentionTotal, useAttention } from '../attention/use-attention';
@@ -97,7 +97,8 @@ function AppFrame({ me, shop, children }: { me: AdminMeResponse; shop: CurrentSh
   const items: NavItem[] = [
     { href: shopPath(shop.tenantId), label: 'Overview', icon: StoreIcon, exact: true },
     { href: historyPath(shop.tenantId), label: 'History', icon: ReceiptTextIcon },
-    { href: printersPath(shop.tenantId), label: 'Locations & printers', icon: PrinterIcon },
+    { href: locationsPath(shop.tenantId), label: 'Locations', icon: MapPinIcon },
+    { href: printersPath(shop.tenantId), label: 'Printers', icon: PrinterIcon },
     { href: connectorsPath(shop.tenantId), label: 'Connectors', icon: PlugIcon },
     { href: settingsPath(shop.tenantId), label: 'Company profile', icon: Building2Icon },
   ];

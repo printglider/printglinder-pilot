@@ -6,11 +6,11 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { CONNECTOR_DOWNLOADS } from './downloads';
 
 /** "Download" with the installer for each system: one button, so the header stays short. */
-export function DownloadMenu({ variant = 'outline' }: { variant?: 'outline' | 'default' }) {
+export function DownloadMenu({ variant = 'outline', size }: { variant?: 'outline' | 'default'; size?: 'sm' }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant={variant}>
+        <Button variant={variant} size={size}>
           <DownloadIcon aria-hidden />
           Download
           <ChevronDownIcon className="opacity-60" aria-hidden />

@@ -16,7 +16,7 @@ import { errorText } from '@/lib/api/error-messages';
 import { queryKeys } from '@/lib/api/query-keys';
 import { FORM_ZOD_OPTIONS, markServerIssues, pickDirty } from '@/lib/forms';
 import { VENDOR_OPTIONS } from '@/lib/labels';
-import { useLocations } from '../settings/use-locations';
+import { useLocations } from '../locations/use-locations';
 import { useShop } from '../shops/shop-context';
 import { savePrinterError } from './printer-rules';
 import { useRefreshPrinters } from './use-printers';

@@ -202,16 +202,41 @@ export function locationConnector<A extends Pick<AgentResponse, 'status' | 'onli
   return ranked[0]?.agent ?? null;
 }
 
-/** What an empty location says, and its one next step: set up a connector, pair it, look at it, or add the printers it finds. */
-export function emptyLocationHint(connector: { name: string; kind: ConnectorKind } | null): { text: string; next: 'setup' | 'pair' | 'open' | 'add' } {
-  if (!connector) return { text: 'No printers here yet. Set up a connector on a PC here first, then add the printers it finds.', next: 'setup' };
+/**
+ * What an empty location says (D-153). Its one step is always "Add printer": that dialog sets up and pairs the
+ * connector, searches when it is online, and takes a typed address or "link later" when it isn't.
+ */
+export function emptyLocationHint(connector: { name: string; kind: ConnectorKind } | null): string {
+  if (!connector) return 'No printers here yet. Add them now and link them once a connector is set up on a PC here.';
   switch (connector.kind) {
     case 'online':
-      return { text: `No printers here yet. ${connector.name} can look for them on its network.`, next: 'add' };
+      return `No printers here yet. ${connector.name} can look for them on its network.`;
     case 'offline':
-      return { text: `No printers here yet. ${connector.name} is offline: turn on the shop's PC, then add the printers it finds.`, next: 'open' };
+      return `No printers here yet. ${connector.name} is offline: you can still add one by its address.`;
     default:
-      return { text: `No printers here yet. Pair ${connector.name} first, then add the printers it finds.`, next: 'pair' };
+      return `No printers here yet. Pair ${connector.name} to look for them, or add one by its address.`;
+  }
+}
+
+/**
+ * Why a location's connector matters right now, said where printers are added and linked (D-153). Null when it is
+ * online: then there is nothing to explain.
+ */
+export function connectorHelp(connector: { name: string; kind: ConnectorKind } | null, locationName: string): string | null {
+  if (!connector) {
+    return `A connector is a small program on a PC at ${locationName} that stays on: it finds the printers there and sends them each order. Download it on that PC, then set it up here to get its pairing code.`;
+  }
+  switch (connector.kind) {
+    case 'online':
+      return null;
+    case 'offline':
+      return `${connector.name} is offline: its PC is off or has no internet. Turn it on to search for printers or check an address.`;
+    case 'waiting':
+      return `Paste its pairing code in the connector on the PC at ${locationName}. Once it is paired, it can look for printers.`;
+    case 'expired':
+      return `Its pairing code ran out. Get a new one and paste it in the connector on the PC at ${locationName}.`;
+    case 'revoked':
+      return `${connector.name} can't connect again. Set up a new connector at ${locationName}.`;
   }
 }
 

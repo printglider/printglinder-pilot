@@ -25,12 +25,12 @@ import { queryKeys } from '@/lib/api/query-keys';
 import { countOf, listInWords } from '@/lib/format';
 import { FORM_ZOD_OPTIONS, markServerIssues } from '@/lib/forms';
 import { ROLE_ACCESS_TEXT, SHOP_STATUS_LABEL } from '@/lib/labels';
-import { printersPath } from '@/lib/routes';
+import { locationsPath } from '@/lib/routes';
 import { SHOP_STATUS_TONE } from '@/lib/status-tones';
 import { usePrinters } from '../printers/use-printers';
 import { useMe } from '../shops/use-me';
 import { useShop } from '../shops/shop-context';
-import { useLocations } from './use-locations';
+import { useLocations } from '../locations/use-locations';
 
 /**
  * The company profile (D-116): what customers see of the shop and how PrintGlider reaches it, one row each, with a
@@ -119,7 +119,7 @@ function CompanyProfile({ shop }: { shop: ShopResponse }) {
           note={names.length === 0 ? 'Add one to place its printers.' : `${listInWords(names)}.`}
           action={
             <Button asChild variant="outline">
-              <Link href={printersPath(tenantId)}>Manage</Link>
+              <Link href={locationsPath(tenantId)}>Manage</Link>
             </Button>
           }
         />

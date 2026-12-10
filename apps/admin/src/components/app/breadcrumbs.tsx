@@ -3,7 +3,7 @@ import type { Route } from 'next';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 
-/** Where a detail page sits: "Locations & printers › Brickell › Front desk". The last part is the page itself. */
+/** Where a detail page sits: "Printers › Front desk". The last part is the page itself. */
 export function Breadcrumbs({ items, current }: { items: readonly { href: Route; label: string }[]; current: ReactNode }) {
   return (
     <nav aria-label="Breadcrumb" className="text-muted-foreground flex flex-wrap items-center gap-1 text-[13px]">

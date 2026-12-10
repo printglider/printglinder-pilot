@@ -20,24 +20,27 @@ import { API_URL } from '@/lib/config';
 import { FORM_ZOD_OPTIONS, markServerIssues, pickDirty } from '@/lib/forms';
 import { timeZoneOptions } from '@/lib/time-zones';
 import { useShop } from '../shops/shop-context';
-import { updateLocationError } from './settings-errors';
+import { updateLocationError } from './location-errors';
 
 const LOCATION_FIELDS = ['name', 'address', 'city', 'state', 'zip', 'county', 'timezone'] as const;
 
 /**
  * Add a location, or change one (only the fields that changed are sent). OWNER only (D-115). Deleting starts here,
- * at the foot of the form, away from the everyday buttons: `onDelete` opens DeleteLocationDialog.
+ * at the foot of the form, away from the everyday buttons: `onDelete` opens DeleteLocationDialog. `onSaved` gets
+ * the location as saved, so a flow that needed one (adding a printer) goes on with it.
  */
 export function LocationDialog({
   location,
   open,
   onOpenChange,
   onDelete,
+  onSaved,
 }: {
   location?: LocationResponse;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onDelete?: () => void;
+  onSaved?: (location: LocationResponse) => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -50,6 +53,7 @@ export function LocationDialog({
           <LocationForm
             {...(location ? { location } : {})}
             onDone={() => onOpenChange(false)}
+            {...(onSaved ? { onSaved } : {})}
             {...(location && onDelete
               ? {
                   onDelete: () => {
@@ -65,7 +69,17 @@ export function LocationDialog({
   );
 }
 
-function LocationForm({ location, onDone, onDelete }: { location?: LocationResponse; onDone: () => void; onDelete?: () => void }) {
+function LocationForm({
+  location,
+  onDone,
+  onDelete,
+  onSaved,
+}: {
+  location?: LocationResponse;
+  onDone: () => void;
+  onDelete?: () => void;
+  onSaved?: (location: LocationResponse) => void;
+}) {
   const { tenantId } = useShop();
   const api = useApi();
   const queryClient = useQueryClient();
@@ -92,6 +106,7 @@ function LocationForm({ location, onDone, onDelete }: { location?: LocationRespo
       await queryClient.invalidateQueries({ queryKey: queryKeys.locations(tenantId) });
       toast.success(location ? `${saved.name} saved.` : `${saved.name} added. Next, set up a connector on a PC there.`);
       onDone();
+      onSaved?.(saved);
     },
     onError: (error) => {
       if (isApiRequestError(error) && markServerIssues(error.issues, LOCATION_FIELDS, form.setError)) return;

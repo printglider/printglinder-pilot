@@ -34,11 +34,17 @@ interface ShownCode {
 const LOW_MS = 2 * 60_000;
 
 /**
+ * What the code's window offers once the PC took the code: go and find its printers (the connector's page), or
+ * just continue, when the window opened in the middle of something else (adding a printer).
+ */
+export type AfterPairing = 'find-printers' | 'continue';
+
+/**
  * Pairing codes, shown ONCE (D-091, D-118): the API keeps only their hash. A code lives in this hook's state and
  * is gone when its dialog closes; it never enters the query cache or the URL. `request` asks for a new code for
  * a connector, `show` shows the one creating a connector returned, and `dialog` goes once in the page.
  */
-export function usePairingCode() {
+export function usePairingCode({ afterPairing = 'find-printers' }: { afterPairing?: AfterPairing } = {}) {
   const { tenantId } = useShop();
   const api = useApi();
   const queryClient = useQueryClient();
@@ -69,6 +75,7 @@ export function usePairingCode() {
             <CodeBody
               key={shown.pairing.pairingCode}
               shown={shown}
+              afterPairing={afterPairing}
               pending={newCode.isPending}
               onNewCode={() => newCode.mutate({ agentId: shown.pairing.agentId, name: shown.name })}
               onClose={() => setShown(null)}
@@ -80,7 +87,19 @@ export function usePairingCode() {
   };
 }
 
-function CodeBody({ shown, pending, onNewCode, onClose }: { shown: ShownCode; pending: boolean; onNewCode: () => void; onClose: () => void }) {
+function CodeBody({
+  shown,
+  afterPairing,
+  pending,
+  onNewCode,
+  onClose,
+}: {
+  shown: ShownCode;
+  afterPairing: AfterPairing;
+  pending: boolean;
+  onNewCode: () => void;
+  onClose: () => void;
+}) {
   const { tenantId } = useShop();
   const agents = useAgents(tenantId, 5_000);
   const now = useNow(1000);
@@ -104,14 +123,20 @@ function CodeBody({ shown, pending, onNewCode, onClose }: { shown: ShownCode; pe
           <ConnectorGlyph tone={agent.online ? 'ok' : 'idle'} size={72} />
         </div>
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>
-            Done
-          </Button>
-          <Button asChild>
-            <Link href={connectorPath(tenantId, pairing.agentId)} onClick={onClose}>
-              Find printers
-            </Link>
-          </Button>
+          {afterPairing === 'continue' ? (
+            <Button onClick={onClose}>Continue</Button>
+          ) : (
+            <>
+              <Button variant="ghost" onClick={onClose}>
+                Done
+              </Button>
+              <Button asChild>
+                <Link href={connectorPath(tenantId, pairing.agentId)} onClick={onClose}>
+                  Find printers
+                </Link>
+              </Button>
+            </>
+          )}
         </DialogFooter>
       </>
     );

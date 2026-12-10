@@ -2,6 +2,7 @@
 
 import type { PrinterDiscoveryResponse } from '@selfprint/api-contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import { toast } from 'sonner';
 import { useApi } from '@/lib/api/api-provider';
 import { isApiRequestError } from '@/lib/api/client';
@@ -47,4 +48,23 @@ export function useStartDiscovery(tenantId: string, agentId: string) {
       }
     },
   });
+}
+
+/**
+ * A search started from this screen: the connector keeps only its last search (D-133), and another screen (or the
+ * same dialog in another mode) may have started it. This shows a search only once this screen asked for it, and
+ * only that one. `run` starts it: the whole network with no addresses, or only what is typed.
+ */
+export function useStartedSearch(tenantId: string, agentId: string) {
+  const discovery = useDiscovery(tenantId, agentId);
+  const start = useStartDiscovery(tenantId, agentId);
+  const [startedId, setStartedId] = useState<string | null>(null);
+  const search = discovery.data && discovery.data.discoveryId === startedId ? discovery.data : null;
+  return {
+    search,
+    busy: start.isPending || search?.status === 'PENDING',
+    run: (probe: string[]) => start.mutate(probe, { onSuccess: (result) => setStartedId(result.discoveryId) }),
+    /** Forget it, as when the address typed changes: what it found was for the old one. */
+    reset: () => setStartedId(null),
+  };
 }

@@ -2,12 +2,13 @@
 
 import type { PrinterQrResponse, PrinterResponse } from '@selfprint/api-contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { DownloadIcon, PrinterIcon } from 'lucide-react';
+import { DownloadIcon, PrinterIcon, RefreshCwIcon } from 'lucide-react';
 import QRCode from 'qrcode';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { ConfirmDialog } from '@/components/app/confirm-dialog';
 import { ErrorAlert } from '@/components/app/error-alert';
+import { OwnerOnly } from '@/components/app/owner-only';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -85,7 +86,18 @@ function Sticker({ qr, image, name, printable, small }: { qr: PrinterQrResponse;
 }
 
 /** The sticker at full size, to print at 100% or download as a PNG. */
-export function QrStickerDialog({ printer, open, onOpenChange }: { printer: PrinterResponse; open: boolean; onOpenChange: (open: boolean) => void }) {
+export function QrStickerDialog({
+  printer,
+  open,
+  onOpenChange,
+  onReissue,
+}: {
+  printer: PrinterResponse;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** Shows "Reissue…" to owners: a list has no other place for it. */
+  onReissue?: () => void;
+}) {
   // A list has a dialog per printer: the QR is asked for only when one opens.
   const qr = usePrinterQr(printer, open);
   const image = useQrImage(open ? qr.data?.url : undefined);
@@ -104,6 +116,16 @@ export function QrStickerDialog({ printer, open, onOpenChange }: { printer: Prin
           {qr.data && open ? <Sticker qr={qr.data} image={image} name={printer.name} printable /> : null}
         </div>
         <DialogFooter>
+          {onReissue ? (
+            <OwnerOnly>
+              {(allowed) => (
+                <Button variant="ghost" className="sm:mr-auto" disabled={!allowed} onClick={onReissue}>
+                  <RefreshCwIcon aria-hidden />
+                  Reissue…
+                </Button>
+              )}
+            </OwnerOnly>
+          ) : null}
           <Button asChild variant="outline" className={cn(!image && 'pointer-events-none opacity-45')}>
             <a href={image ?? undefined} download={qr.data ? stickerFileName(printer.name, qr.data.qrVersion) : undefined} aria-disabled={!image}>
               <DownloadIcon aria-hidden />

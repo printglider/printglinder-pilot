@@ -3,7 +3,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { AgentResponse, DiscoveredPrinterResponse, PrinterDiscoveryResponse } from '@selfprint/api-contract';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { CircleHelpIcon, ExternalLinkIcon, LinkIcon, LoaderCircleIcon, PlusIcon, SearchIcon, TriangleAlertIcon } from 'lucide-react';
+import { LinkIcon, LoaderCircleIcon, PlusIcon, SearchIcon, TriangleAlertIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useId, useState } from 'react';
@@ -31,12 +31,13 @@ import { FORM_ZOD_OPTIONS } from '@/lib/forms';
 import { formatTime } from '@/lib/format';
 import { DISCOVERY_STATUS_LABEL } from '@/lib/labels';
 import type { Tone } from '@/lib/tone';
-import { printerPath, printersPath } from '@/lib/routes';
+import { locationPath, printerPath } from '@/lib/routes';
 import { NAME_MAX, printerFromDevice, printerReadiness, savePrinterError, suggestedPrinterName, vendorFromDevice } from '../printers/printer-rules';
 import { usePrinters, useRefreshPrinters } from '../printers/use-printers';
 import { useShop } from '../shops/shop-context';
-import { canLinkDevice, discoveryError, parseProbeInput, printerSettingsUrl, searchBlockedReason } from './connector-rules';
+import { canLinkDevice, discoveryError, parseProbeInput, searchBlockedReason } from './connector-rules';
 import { DiscoveredDevice, DiscoveredDeviceFeatures } from './discovered-device';
+import { NoPdfHelp } from './no-pdf-help';
 import { useDiscovery, useStartDiscovery } from './use-discovery';
 
 const ProbeForm = z.object({
@@ -360,8 +361,8 @@ function LinkDeviceDialog({
         {printers.data && candidates.length === 0 ? (
           <p className="text-sm">
             There are no printers in {agent.location.name} yet. Use &ldquo;Add printer&rdquo; instead, or{' '}
-            <Link href={printersPath(tenantId)} className="text-primary font-semibold underline-offset-4 hover:underline">
-              see Locations &amp; printers
+            <Link href={locationPath(tenantId, agent.location.id)} className="text-primary font-semibold underline-offset-4 hover:underline">
+              see {agent.location.name}
             </Link>
             .
           </p>
@@ -402,63 +403,5 @@ function LinkDeviceDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  );
-}
-
-/**
- * Pilot: a found device that says it doesn't take PDF. Explains why it can't be added and what the shop can do,
- * with a link to the printer's own settings page on the shop's network (it only opens from a PC in the shop).
- */
-function NoPdfHelp({ device }: { device: DiscoveredPrinterResponse }) {
-  const [open, setOpen] = useState(false);
-  const settingsUrl = printerSettingsUrl(device.host);
-  return (
-    <>
-      <Button variant="ghost" size="sm" onClick={() => setOpen(true)}>
-        <CircleHelpIcon aria-hidden />
-        Why can&apos;t I add it?
-      </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-[560px]">
-          <DialogHeader>
-            <DialogTitle>This printer can&apos;t take PDF files yet</DialogTitle>
-            <DialogDescription>
-              PrintGlider sends every job as a PDF. When the connector asked {device.makeAndModel || device.name || 'this printer'} which formats it
-              accepts, PDF wasn&apos;t on its list, so jobs sent to it would fail.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-3 text-sm">
-            <p className="font-semibold">What you can do</p>
-            <ol className="grid list-decimal gap-2 pl-5">
-              <li>
-                Open the printer&apos;s settings page from a PC in the shop, and look for a PDF option under the print or network settings. Many
-                printers ship with it turned off; some call it &ldquo;PDF emulation&rdquo;.
-              </li>
-              <li>Turn it on and save. Some printers need a restart.</li>
-              <li>Come back here and press &ldquo;Find printers&rdquo; again. If it now accepts PDF, you can add it.</li>
-            </ol>
-            <p className="text-muted-foreground">
-              If the printer has no PDF option, it can&apos;t take PrintGlider orders yet. Support for printers without PDF is planned: write to us
-              with the model.
-            </p>
-          </div>
-          <DialogFooter>
-            {settingsUrl ? (
-              <Button asChild variant="outline">
-                <a href={settingsUrl} target="_blank" rel="noreferrer noopener">
-                  <ExternalLinkIcon aria-hidden />
-                  Open printer settings
-                  <span className="font-mono text-xs">{device.host}</span>
-                </a>
-              </Button>
-            ) : (
-              <span className="text-muted-foreground mr-auto text-sm">
-                Printer address: <span className="font-mono text-xs">{device.host}</span>
-              </span>
-            )}
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </>
   );
 }

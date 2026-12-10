@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { ERROR_TEXT } from '@/lib/api/error-messages';
 import {
+  FIRST_REPORT_MS,
   matchesPrinterFilter,
+  nextSetupStep,
   notReadyNote,
   priceOf,
   priceSummary,
@@ -22,6 +24,8 @@ import {
   testPageBlocker,
   testPageChoices,
   testPageFailureText,
+  typedPrinter,
+  waitingForFirstReport,
 } from './printer-rules';
 
 describe('takesOrders (D-131)', () => {
@@ -296,5 +300,51 @@ describe('adding a printer from a found device', () => {
       deviceUuid: '4509a320-00a0-008f-00b6-002507510eca',
     });
     expect(printerFromDevice({ ...device, makeAndModel: null }, { name: 'A', locationId: 'l', agentId: 'a' }).model).toBeNull();
+  });
+});
+
+describe('adding a printer by hand (D-153)', () => {
+  const fields = { name: '  Front desk ', vendor: 'OTHER' as const, model: '  ', locationId: 'loc-1' };
+
+  it('links a typed address through the connector, with no device check', () => {
+    expect(typedPrinter(fields, { agentId: 'agent-1', uri: 'ipp://192.168.1.80:631/ipp/print' })).toEqual({
+      name: 'Front desk',
+      vendor: 'OTHER',
+      model: null,
+      locationId: 'loc-1',
+      agentId: 'agent-1',
+      ippUri: 'ipp://192.168.1.80:631/ipp/print',
+      deviceUuid: null,
+    });
+  });
+
+  it('leaves the link out when it is linked later', () => {
+    expect(typedPrinter({ ...fields, model: ' TASKalfa 2554ci ' }, null)).toEqual({
+      name: 'Front desk',
+      vendor: 'OTHER',
+      model: 'TASKalfa 2554ci',
+      locationId: 'loc-1',
+    });
+  });
+});
+
+describe('after adding a printer (D-153)', () => {
+  const price = { paperSize: 'LETTER' as const, colorMode: 'BW' as const, perImpressionCents: 10 };
+
+  it('asks for the link first, then the prices, then a test page', () => {
+    expect(nextSetupStep({ linked: false, prices: [price] })).toBe('link');
+    expect(nextSetupStep({ linked: true, prices: [] })).toBe('prices');
+    expect(nextSetupStep({ linked: true, prices: [price] })).toBe('test');
+  });
+
+  it('reads Offline as "wait" only for a few minutes after linking', () => {
+    const linkedAt = '2026-12-10T12:00:00.000Z';
+    const fresh = { linked: true, status: 'OFFLINE' as const, statusChangedAt: null, createdAt: linkedAt };
+    const at = Date.parse(linkedAt);
+    expect(waitingForFirstReport(fresh, at + 30_000)).toBe(true);
+    expect(waitingForFirstReport(fresh, at + FIRST_REPORT_MS)).toBe(false);
+    expect(waitingForFirstReport({ ...fresh, statusChangedAt: '2026-12-10T12:10:00.000Z' }, at + 11 * 60_000)).toBe(true);
+    expect(waitingForFirstReport({ ...fresh, status: 'ONLINE' }, at)).toBe(false);
+    expect(waitingForFirstReport({ ...fresh, linked: false }, at)).toBe(false);
   });
 });

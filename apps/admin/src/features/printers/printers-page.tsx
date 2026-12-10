@@ -1,61 +1,35 @@
 'use client';
 
-import type { AgentResponse, LocationResponse, PrinterResponse } from '@selfprint/api-contract';
-import { COLOR_MODES } from '@selfprint/domain';
-import {
-  ArrowUpRightIcon,
-  EllipsisIcon,
-  MapPinIcon,
-  MapPinPlusIcon,
-  PlusIcon,
-  PowerIcon,
-  PrinterIcon,
-  QrCodeIcon,
-  SearchIcon,
-  TagIcon,
-} from 'lucide-react';
+import type { PrinterResponse } from '@selfprint/api-contract';
+import { MapPinIcon, MapPinPlusIcon, PencilIcon, PlusIcon, PrinterIcon, QrCodeIcon, SearchIcon } from 'lucide-react';
 import Link from 'next/link';
-import { useState } from 'react';
-import { toast } from 'sonner';
+import { useState, type ReactNode } from 'react';
 import { ErrorAlert } from '@/components/app/error-alert';
 import { PageSkeleton } from '@/components/app/loading';
 import { OwnerOnly } from '@/components/app/owner-only';
 import { PageHeader } from '@/components/app/page-header';
-import { StatusDot, StatusText } from '@/components/app/status-dot';
-import { InkMark, PrinterGlyph, printerShape } from '@/components/art/glyphs';
+import { StatusText } from '@/components/app/status-dot';
+import { PrinterGlyph, printerShape } from '@/components/art/glyphs';
 import { Button } from '@/components/ui/button';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { countOf, formatCents } from '@/lib/format';
-import { COLOR_MODE_SHORT_LABEL } from '@/lib/labels';
-import { connectorPath, connectorsPath, printerPath } from '@/lib/routes';
-import { useNow } from '@/lib/use-now';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { countOf } from '@/lib/format';
+import { locationPath, printerPath } from '@/lib/routes';
 import { cn } from '@/lib/utils';
-import { connectorState, emptyLocationHint, locationConnector } from '../connectors/connector-rules';
-import { useAgents } from '../connectors/use-agents';
-import { DeleteLocationDialog, LocationDialog } from '../settings/location-dialog';
-import { locationLine } from '../settings/location-text';
-import { useLocations } from '../settings/use-locations';
+import { LocationDialog } from '../locations/location-dialog';
+import { useLocations } from '../locations/use-locations';
 import { useCanManage, useShop } from '../shops/shop-context';
 import { AddPrinterDialog } from './add-printer-dialog';
+import { EditPrinterDialog } from './edit-printer-dialog';
+import { LinkPrinterDialog } from './link-printer-dialog';
+import { PriceCell } from './price-cell';
 import { PricesDialog } from './prices-dialog';
+import { addressHost } from './printer-address';
 import { PrinterPowerSwitch, usePrinterPower } from './printer-power';
-import {
-  matchesPrinterFilter,
-  printerFilterCounts,
-  printerModelText,
-  printerReadiness,
-  priceSummary,
-  type PrinterFilter,
-} from './printer-rules';
-import { QrStickerDialog } from './qr-sticker';
+import { matchesPrinterFilter, printerFilterCounts, printerModelText, printerReadiness, type PrinterFilter } from './printer-rules';
+import { QrStickerDialog, ReissueQrDialog } from './qr-sticker';
 import { TestPageDialog } from './test-page-dialog';
 import { usePrinters } from './use-printers';
 
@@ -66,65 +40,51 @@ const FILTERS: readonly { value: PrinterFilter; label: string }[] = [
   { value: 'off', label: 'Off' },
 ];
 
+const ALL_LOCATIONS = 'all';
+
 /**
- * Locations & printers: one flat section per location, with its address, its connector and a table of its
- * printers. Each row turns its printer on and off and opens its test page, QR sticker and prices in place; the
- * printer's page has the rest. Adding and editing happen in dialogs, without leaving the list.
+ * Printers: every printer of the shop in one table (D-152), narrowed by state, by location and by name. Each row
+ * has all it can do in sight: its state, where it prints (and linking or changing it), its prices, the switch, a
+ * test page, its QR sticker and editing. The locations themselves have their own page.
  */
 export function PrintersPage() {
   const { tenantId } = useShop();
   const printers = usePrinters(tenantId);
   const locations = useLocations(tenantId);
-  const agents = useAgents(tenantId);
-  const now = useNow(30_000);
   const [filter, setFilter] = useState<PrinterFilter>('all');
+  const [place, setPlace] = useState<string>(ALL_LOCATIONS);
   const [search, setSearch] = useState('');
-  const [adding, setAdding] = useState<{ locationId?: string } | null>(null);
-  const [editing, setEditing] = useState<LocationResponse | 'new' | null>(null);
-  const [deleting, setDeleting] = useState<LocationResponse | null>(null);
-  const [pricing, setPricing] = useState<PrinterResponse | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [addingLocation, setAddingLocation] = useState(false);
 
   const allPrinters = printers.data ?? [];
   const allLocations = locations.data ?? [];
-  const counts = printerFilterCounts(allPrinters);
-  const narrowed = filter !== 'all' || search.trim() !== '';
-  const groups = allLocations
-    .map((location) => ({
-      location,
-      printers: allPrinters.filter((printer) => printer.location.id === location.id && matchesPrinterFilter(printer, filter, search)),
-    }))
-    .filter((group) => !narrowed || group.printers.length > 0);
-
-  const onAdded = (printer: PrinterResponse) => {
-    const readiness = printerReadiness(printer);
-    toast.success(`${printer.name} added.`, {
-      description: readiness.group === 'ready' ? 'It is taking orders.' : readiness.detail,
-      ...(printer.prices.length === 0 ? { action: { label: 'Add prices', onClick: () => setPricing(printer) } } : {}),
-    });
-  };
+  // A location deleted while it was chosen shows all again.
+  const placeId = allLocations.some((location) => location.id === place) ? place : ALL_LOCATIONS;
+  const order = new Map(allLocations.map((location, index) => [location.id, index]));
+  const inPlace = allPrinters
+    .filter((printer) => placeId === ALL_LOCATIONS || printer.location.id === placeId)
+    .sort((a, b) => (order.get(a.location.id) ?? 0) - (order.get(b.location.id) ?? 0));
+  const counts = printerFilterCounts(inPlace);
+  const shown = inPlace.filter((printer) => matchesPrinterFilter(printer, filter, search));
+  const showLocation = allLocations.length > 1;
 
   return (
     <>
       <PageHeader
-        title="Locations & printers"
+        title="Printers"
         description={
           printers.data && locations.data
             ? `${countOf(allPrinters.length, 'printer', 'printers')} in ${countOf(allLocations.length, 'location', 'locations')}.`
-            : 'Your shop’s places, the printers in each one and the connector that sends them orders.'
+            : 'Every printer of the shop and what it needs to take orders.'
         }
         actions={
           <OwnerOnly>
             {(allowed) => (
-              <>
-                <Button variant="outline" disabled={!allowed} onClick={() => setEditing('new')}>
-                  <MapPinPlusIcon aria-hidden />
-                  Add location
-                </Button>
-                <Button disabled={!allowed || allLocations.length === 0} onClick={() => setAdding({})}>
-                  <PlusIcon aria-hidden />
-                  Add printer
-                </Button>
-              </>
+              <Button disabled={!allowed} onClick={() => setAdding(true)}>
+                <PlusIcon aria-hidden />
+                Add printer
+              </Button>
             )}
           </OwnerOnly>
         }
@@ -136,7 +96,37 @@ export function PrintersPage() {
 
       {printers.data && locations.data ? (
         allLocations.length === 0 ? (
-          <NoLocations onAdd={() => setEditing('new')} />
+          <Empty
+            icon={<MapPinIcon className="size-5" aria-hidden />}
+            title="Add your first location"
+            text="Every printer belongs to a location, like a store or a library branch. Its address sets the sales tax and its time zone."
+            action={
+              <OwnerOnly>
+                {(allowed) => (
+                  <Button disabled={!allowed} onClick={() => setAddingLocation(true)}>
+                    <MapPinPlusIcon aria-hidden />
+                    Add location
+                  </Button>
+                )}
+              </OwnerOnly>
+            }
+          />
+        ) : allPrinters.length === 0 ? (
+          <Empty
+            icon={<PrinterIcon className="size-5" aria-hidden />}
+            title="Add your first printer"
+            text="The connector at its location finds it on the network, or you type its address. Then it gets prices and its QR sticker."
+            action={
+              <OwnerOnly>
+                {(allowed) => (
+                  <Button disabled={!allowed} onClick={() => setAdding(true)}>
+                    <PlusIcon aria-hidden />
+                    Add printer
+                  </Button>
+                )}
+              </OwnerOnly>
+            }
+          />
         ) : (
           <>
             <div className="border-border flex flex-wrap items-end justify-between gap-x-6 gap-y-3 border-b">
@@ -164,14 +154,31 @@ export function PrintersPage() {
                   </button>
                 ))}
               </div>
-              <label className="relative mb-2 w-full sm:w-64">
-                <span className="sr-only">Search printers</span>
-                <SearchIcon className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" aria-hidden />
-                <Input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search printers" className="pl-8" />
-              </label>
+              <div className="mb-2 flex w-full flex-wrap gap-2 sm:w-auto">
+                {showLocation ? (
+                  <Select value={placeId} onValueChange={setPlace}>
+                    <SelectTrigger className="w-full sm:w-48" aria-label="Location">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={ALL_LOCATIONS}>All locations</SelectItem>
+                      {allLocations.map((location) => (
+                        <SelectItem key={location.id} value={location.id}>
+                          {location.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : null}
+                <label className="relative w-full sm:w-56">
+                  <span className="sr-only">Search printers</span>
+                  <SearchIcon className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" aria-hidden />
+                  <Input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search printers" className="pl-8" />
+                </label>
+              </div>
             </div>
 
-            {groups.length === 0 ? (
+            {shown.length === 0 ? (
               <p className="text-muted-foreground flex flex-wrap items-center gap-3 py-6">
                 No printers match.
                 <Button
@@ -179,6 +186,7 @@ export function PrintersPage() {
                   size="sm"
                   onClick={() => {
                     setFilter('all');
+                    setPlace(ALL_LOCATIONS);
                     setSearch('');
                   }}
                 >
@@ -186,198 +194,61 @@ export function PrintersPage() {
                 </Button>
               </p>
             ) : (
-              <div className="grid gap-12">
-                {groups.map(({ location, printers: list }) => (
-                  <LocationSection
-                    key={location.id}
-                    location={location}
-                    printers={list}
-                    agents={agents.data ?? []}
-                    now={now}
-                    onEdit={() => setEditing(location)}
-                    onAddPrinter={() => setAdding({ locationId: location.id })}
-                  />
-                ))}
-              </div>
+              // Fixed widths for the switch and the three actions, so they never leave the screen; Status takes the rest.
+              <Table className={cn('table-fixed', showLocation ? 'min-w-[880px]' : 'min-w-[800px]')}>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className={showLocation ? 'w-[19%]' : 'w-[23%]'}>Printer</TableHead>
+                    {showLocation ? <TableHead className="w-[10%]">Location</TableHead> : null}
+                    <TableHead>Status</TableHead>
+                    <TableHead className="w-[13%]">Prints to</TableHead>
+                    <TableHead className="w-[15%]">Price per side</TableHead>
+                    <TableHead className="w-[4.5rem]">On</TableHead>
+                    <TableHead className="w-[8.5rem]">
+                      <span className="sr-only">Actions</span>
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {shown.map((printer) => (
+                    <PrinterRow key={printer.id} printer={printer} showLocation={showLocation} />
+                  ))}
+                </TableBody>
+              </Table>
             )}
           </>
         )
       ) : null}
 
-      <AddPrinterDialog
-        open={adding !== null}
-        onOpenChange={(open) => !open && setAdding(null)}
-        {...(adding?.locationId ? { defaultLocationId: adding.locationId } : {})}
-        onAdded={onAdded}
-      />
-      <LocationDialog
-        {...(editing && editing !== 'new' ? { location: editing, onDelete: () => setDeleting(editing) } : {})}
-        open={editing !== null}
-        onOpenChange={(open) => !open && setEditing(null)}
-      />
-      {deleting ? <DeleteLocationDialog location={deleting} open onOpenChange={(open) => !open && setDeleting(null)} /> : null}
-      {pricing ? <PricesDialog printer={pricing} open onOpenChange={(open) => !open && setPricing(null)} /> : null}
+      <AddPrinterDialog open={adding} onOpenChange={setAdding} {...(placeId !== ALL_LOCATIONS ? { defaultLocationId: placeId } : {})} />
+      <LocationDialog open={addingLocation} onOpenChange={setAddingLocation} />
     </>
   );
 }
 
-function NoLocations({ onAdd }: { onAdd: () => void }) {
+/** A page with nothing to list yet: what goes here, and the one button that starts it. */
+function Empty({ icon, title, text, action }: { icon: ReactNode; title: string; text: string; action: ReactNode }) {
   return (
     <div className="border-hairline grid justify-items-start gap-3 border-y py-10">
-      <span className="bg-primary-soft text-primary-strong grid size-11 place-items-center rounded-full">
-        <MapPinIcon className="size-5" aria-hidden />
-      </span>
-      <h2 className="text-lg font-semibold">Add your first location</h2>
-      <p className="text-muted-foreground max-w-xl">
-        A location is a place with printers, like a store or a library branch. Its address sets the sales tax and its time zone.
-      </p>
-      <OwnerOnly>
-        {(allowed) => (
-          <Button disabled={!allowed} onClick={onAdd}>
-            <MapPinPlusIcon aria-hidden />
-            Add location
-          </Button>
-        )}
-      </OwnerOnly>
+      <span className="bg-primary-soft text-primary-strong grid size-11 place-items-center rounded-full">{icon}</span>
+      <h2 className="text-lg font-semibold">{title}</h2>
+      <p className="text-muted-foreground max-w-xl">{text}</p>
+      {action}
     </div>
   );
 }
 
-function LocationSection({
-  location,
-  printers,
-  agents,
-  now,
-  onEdit,
-  onAddPrinter,
-}: {
-  location: LocationResponse;
-  printers: readonly PrinterResponse[];
-  agents: readonly AgentResponse[];
-  now: number;
-  onEdit: () => void;
-  onAddPrinter: () => void;
-}) {
-  const connector = locationConnector(agents, location.id, now);
-  const headingId = `location-${location.id}`;
-  return (
-    <section aria-labelledby={headingId} className="grid gap-3">
-      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-        <div className="flex min-w-0 items-start gap-3">
-          <span className="bg-primary-soft text-primary-strong mt-0.5 grid size-9 shrink-0 place-items-center rounded-full">
-            <MapPinIcon className="size-4" aria-hidden />
-          </span>
-          <div className="grid min-w-0 gap-0.5">
-            <h2 id={headingId} className="text-lg font-semibold">
-              {location.name}
-            </h2>
-            <p className="text-muted-foreground text-[13px]">{locationLine(location)}</p>
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <LocationConnector connector={connector} now={now} />
-          <OwnerOnly>
-            {(allowed) => (
-              <span className="flex gap-2">
-                <Button variant="ghost" size="sm" disabled={!allowed} onClick={onEdit}>
-                  Edit location
-                </Button>
-                <Button variant="outline" size="sm" disabled={!allowed} onClick={onAddPrinter}>
-                  <PlusIcon aria-hidden />
-                  Add printer
-                </Button>
-              </span>
-            )}
-          </OwnerOnly>
-        </div>
-      </div>
-      {printers.length === 0 ? <EmptyLocation connector={connector} now={now} onAddPrinter={onAddPrinter} /> : <PrintersTable printers={printers} />}
-    </section>
-  );
-}
+type RowDialog = 'test' | 'qr' | 'reissue' | 'prices' | 'edit' | 'link';
 
-/** The connector of a location, as a link to it: "Front PC is online". */
-function LocationConnector({ connector, now }: { connector: AgentResponse | null; now: number }) {
-  const { tenantId } = useShop();
-  if (!connector) {
-    return (
-      <Link href={connectorsPath(tenantId)} className="text-muted-foreground hover:text-foreground inline-flex items-center gap-2 text-sm font-medium">
-        <StatusDot tone="idle" />
-        No connector yet
-      </Link>
-    );
-  }
-  const state = connectorState(connector, now);
-  return (
-    <Link href={connectorPath(tenantId, connector.id)} className="text-ink-soft hover:text-primary inline-flex items-center gap-2 text-sm font-medium">
-      <StatusDot tone={state.tone} live={state.live} />
-      {connector.name} {state.phrase}
-    </Link>
-  );
-}
-
-function EmptyLocation({ connector, now, onAddPrinter }: { connector: AgentResponse | null; now: number; onAddPrinter: () => void }) {
-  const { tenantId } = useShop();
-  const hint = emptyLocationHint(connector ? { name: connector.name, kind: connectorState(connector, now).kind } : null);
-  return (
-    <div className="border-hairline flex flex-wrap items-center gap-x-5 gap-y-3 border-y py-5">
-      <PrinterGlyph tone="idle" ghost />
-      <p className="text-muted-foreground min-w-0 flex-1 text-sm">{hint.text}</p>
-      {hint.next === 'add' ? (
-        <OwnerOnly>
-          {(allowed) => (
-            <Button variant="outline" size="sm" disabled={!allowed} onClick={onAddPrinter}>
-              <SearchIcon aria-hidden />
-              Find printers
-            </Button>
-          )}
-        </OwnerOnly>
-      ) : connector && hint.next !== 'setup' ? (
-        <Button asChild variant="outline" size="sm">
-          <Link href={connectorPath(tenantId, connector.id)}>{hint.next === 'pair' ? 'How to pair' : `Open ${connector.name}`}</Link>
-        </Button>
-      ) : (
-        <Button asChild variant="outline" size="sm">
-          <Link href={connectorsPath(tenantId)}>Set up a connector</Link>
-        </Button>
-      )}
-    </div>
-  );
-}
-
-function PrintersTable({ printers }: { printers: readonly PrinterResponse[] }) {
-  return (
-    <Table className="min-w-[680px] table-fixed">
-      <TableHeader>
-        <TableRow>
-          <TableHead className="w-[36%]">Printer</TableHead>
-          <TableHead className="w-[30%]">Status</TableHead>
-          <TableHead className="w-[20%]">Price per side</TableHead>
-          <TableHead className="w-[8%]">On</TableHead>
-          <TableHead className="w-[6%]">
-            <span className="sr-only">More</span>
-          </TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {printers.map((printer) => (
-          <PrinterRow key={printer.id} printer={printer} />
-        ))}
-      </TableBody>
-    </Table>
-  );
-}
-
-type RowDialog = 'test' | 'qr' | 'prices';
-
-function PrinterRow({ printer }: { printer: PrinterResponse }) {
+function PrinterRow({ printer, showLocation }: { printer: PrinterResponse; showLocation: boolean }) {
   const { tenantId } = useShop();
   const canManage = useCanManage();
   const [dialog, setDialog] = useState<RowDialog | null>(null);
   const power = usePrinterPower(printer, { onAddPrices: () => setDialog('prices') });
   const readiness = printerReadiness(printer);
   const model = printerModelText(printer);
-  const openOnly = (which: RowDialog) => (open: boolean) => setDialog(open ? which : null);
+  // A dialog that closes clears only itself: reissuing opens the new sticker as its confirmation closes.
+  const openOnly = (which: RowDialog) => (open: boolean) => setDialog((current) => (open ? which : current === which ? null : current));
 
   return (
     <TableRow>
@@ -392,87 +263,81 @@ function PrinterRow({ printer }: { printer: PrinterResponse }) {
           </div>
         </div>
       </TableCell>
+      {showLocation ? (
+        <TableCell>
+          <Link href={locationPath(tenantId, printer.location.id)} className="text-ink-soft hover:text-primary block truncate">
+            {printer.location.name}
+          </Link>
+        </TableCell>
+      ) : null}
       <TableCell className="whitespace-normal">
         <StatusText tone={readiness.tone} label={readiness.label} detail={readiness.detail} detailIsWarning={readiness.detailIsWarning} />
       </TableCell>
       <TableCell>
-        <PriceCell printer={printer} onAdd={canManage ? () => setDialog('prices') : null} />
+        <div className="grid min-w-0 justify-items-start gap-0.5">
+          {printer.ippUri ? (
+            <span className="max-w-full truncate font-mono text-[13px]" title={printer.ippUri}>
+              {addressHost(printer.ippUri)}
+            </span>
+          ) : (
+            <span className="text-muted-foreground text-sm">Not linked</span>
+          )}
+          {printer.linked && printer.agent ? <span className="text-muted-foreground max-w-full truncate text-[13px]">via {printer.agent.name}</span> : null}
+          {canManage ? (
+            <button type="button" onClick={() => setDialog('link')} className="text-primary text-[13px] font-semibold underline-offset-4 hover:underline">
+              {printer.linked ? 'Change' : 'Link it'}
+            </button>
+          ) : null}
+        </div>
+      </TableCell>
+      <TableCell>
+        {canManage && printer.prices.length > 0 ? (
+          <button type="button" onClick={() => setDialog('prices')} title="Edit prices" className="hover:text-primary rounded-md text-left">
+            <span className="sr-only">Edit prices: </span>
+            <PriceCell printer={printer} onAdd={null} />
+          </button>
+        ) : (
+          <PriceCell printer={printer} onAdd={canManage ? () => setDialog('prices') : null} />
+        )}
       </TableCell>
       <TableCell>
         <PrinterPowerSwitch printer={printer} power={power} />
       </TableCell>
-      <TableCell className="text-right">
-        {/* Not modal: a menu item opens a dialog, and a modal menu would hand the focus back to its trigger instead. */}
-        <DropdownMenu modal={false}>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" aria-label={`More for ${printer.name}`}>
-              <EllipsisIcon aria-hidden />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="min-w-52">
-            <DropdownMenuItem asChild>
-              <Link href={printerPath(tenantId, printer.id)}>
-                <ArrowUpRightIcon aria-hidden />
-                Open printer
-              </Link>
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => setDialog('test')}>
-              <PrinterIcon aria-hidden />
-              Print a test page
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => setDialog('qr')}>
-              <QrCodeIcon aria-hidden />
-              Show QR sticker
-            </DropdownMenuItem>
-            {canManage ? (
-              <>
-                <DropdownMenuItem onSelect={() => setDialog('prices')}>
-                  <TagIcon aria-hidden />
-                  {printer.prices.length === 0 ? 'Add prices' : 'Edit prices'}
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={() => power.request(!power.enabled)} disabled={power.pending}>
-                  <PowerIcon aria-hidden />
-                  {power.enabled ? 'Turn off' : 'Turn on'}
-                </DropdownMenuItem>
-              </>
-            ) : null}
-          </DropdownMenuContent>
-        </DropdownMenu>
+      <TableCell>
+        <div className="flex justify-end gap-0.5">
+          <RowAction label="Print a test page" name={printer.name} onClick={() => setDialog('test')}>
+            <PrinterIcon aria-hidden />
+          </RowAction>
+          <RowAction label="QR sticker" name={printer.name} onClick={() => setDialog('qr')}>
+            <QrCodeIcon aria-hidden />
+          </RowAction>
+          {canManage ? (
+            <RowAction label="Edit" name={printer.name} onClick={() => setDialog('edit')}>
+              <PencilIcon aria-hidden />
+            </RowAction>
+          ) : null}
+        </div>
         <TestPageDialog printer={printer} power={power} open={dialog === 'test'} onOpenChange={openOnly('test')} />
-        <QrStickerDialog printer={printer} open={dialog === 'qr'} onOpenChange={openOnly('qr')} />
+        <QrStickerDialog printer={printer} open={dialog === 'qr'} onOpenChange={openOnly('qr')} onReissue={() => setDialog('reissue')} />
+        <ReissueQrDialog printer={printer} open={dialog === 'reissue'} onOpenChange={openOnly('reissue')} onReissued={() => setDialog('qr')} />
         <PricesDialog printer={printer} open={dialog === 'prices'} onOpenChange={openOnly('prices')} />
+        <EditPrinterDialog printer={printer} open={dialog === 'edit'} onOpenChange={openOnly('edit')} />
+        <LinkPrinterDialog printer={printer} open={dialog === 'link'} onOpenChange={openOnly('link')} />
       </TableCell>
     </TableRow>
   );
 }
 
-/** The lowest price per side of each color, with its ink; "from" when paper sizes cost differently. */
-function PriceCell({ printer, onAdd }: { printer: PrinterResponse; onAdd: (() => void) | null }) {
-  const summary = priceSummary(printer.prices);
-  if (!summary.BW && !summary.COLOR) {
-    return onAdd ? (
-      <button type="button" onClick={onAdd} className="text-primary text-sm font-semibold underline-offset-4 hover:underline">
-        Add prices
-      </button>
-    ) : (
-      <span className="text-muted-foreground text-sm">No prices yet</span>
-    );
-  }
+/** One action of a row, as an icon with its name on hover; the name read aloud says which printer. */
+function RowAction({ label, name, onClick, children }: { label: string; name: string; onClick: () => void; children: ReactNode }) {
   return (
-    <span className="grid gap-1 text-sm tabular-nums">
-      {COLOR_MODES.map((mode) => {
-        const price = summary[mode];
-        return price ? (
-          <span key={mode} className="flex items-center gap-2">
-            <InkMark mode={mode} />
-            <span>
-              {COLOR_MODE_SHORT_LABEL[mode]} {price.from ? 'from ' : ''}
-              <strong className="font-semibold">{formatCents(price.cents)}</strong>
-            </span>
-          </span>
-        ) : null;
-      })}
-    </span>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button variant="ghost" size="icon" className="size-9" aria-label={`${label}: ${name}`} onClick={onClick}>
+          {children}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
   );
 }

@@ -11,6 +11,7 @@ import {
   revokeSummary,
   searchBlockedReason,
   connectorCounts,
+  connectorHelp,
   connectorState,
   connectorsNote,
   connectorDetail,
@@ -172,13 +173,10 @@ describe('connectorState', () => {
   });
 
   it('tells an empty location its next step', () => {
-    expect(emptyLocationHint(null).next).toBe('setup');
-    expect(emptyLocationHint({ name: 'Front PC', kind: 'offline' }).next).toBe('open');
-    expect(emptyLocationHint({ name: 'Front PC', kind: 'online' })).toEqual({ text: 'No printers here yet. Front PC can look for them on its network.', next: 'add' });
-    expect(emptyLocationHint({ name: 'Gables PC', kind: 'waiting' })).toEqual({
-      text: 'No printers here yet. Pair Gables PC first, then add the printers it finds.',
-      next: 'pair',
-    });
+    expect(emptyLocationHint(null)).toBe('No printers here yet. Add them now and link them once a connector is set up on a PC here.');
+    expect(emptyLocationHint({ name: 'Front PC', kind: 'online' })).toBe('No printers here yet. Front PC can look for them on its network.');
+    expect(emptyLocationHint({ name: 'Front PC', kind: 'offline' })).toMatch(/offline: you can still add one by its address/);
+    expect(emptyLocationHint({ name: 'Gables PC', kind: 'waiting' })).toBe('No printers here yet. Pair Gables PC to look for them, or add one by its address.');
   });
 
   it('says when a connector was seen, or until when its code works', () => {
@@ -237,5 +235,18 @@ describe('connectorState', () => {
       { id: 'a', status: 'PAIRED', pairingExpiresAt: null },
       { id: 'b', status: 'WAITING_FOR_PAIRING', pairingExpiresAt: later },
     ]);
+  });
+});
+
+describe('connectorHelp (D-153)', () => {
+  it('explains what a connector is when the location has none', () => {
+    expect(connectorHelp(null, 'Downtown')).toMatch(/small program on a PC at Downtown/);
+  });
+
+  it('says the next step for each state, and nothing when it is online', () => {
+    expect(connectorHelp({ name: 'Front PC', kind: 'online' }, 'Downtown')).toBeNull();
+    expect(connectorHelp({ name: 'Front PC', kind: 'offline' }, 'Downtown')).toMatch(/^Front PC is offline/);
+    expect(connectorHelp({ name: 'Front PC', kind: 'waiting' }, 'Downtown')).toMatch(/Paste its pairing code/);
+    expect(connectorHelp({ name: 'Front PC', kind: 'expired' }, 'Downtown')).toMatch(/ran out/);
   });
 });

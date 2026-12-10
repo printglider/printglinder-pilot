@@ -167,6 +167,7 @@ Cómo arrancarlo: con el backend de Docker en marcha (`AGENTS.md` §4), `pnpm --
 - **Concepto:** **un dato, un sitio.** Si dos distintivos dicen lo mismo, el segundo no informa y esconde lo que de verdad falta.
 
 ### D-149 · Diseño del admin «Papel y tinta»: secciones planas, estado en una línea y un diálogo por cambio
+- **Estado:** Reemplazada por D-152 en el menú: Locations y Printers son ahora dos pestañas. Lo demás sigue igual.
 - **Qué:**
   - **decisión del fundador (10 dic 2026):** se aplica al piloto la propuesta de diseño «Papel y tinta» (lienzo v2, sin cajas);
   - **sin tarjetas con contorno.** Cada pantalla es una hoja con secciones planas (`Section`): título, una línea y sus acciones a la derecha. Separan líneas finas (`DetailList`, tablas a todo el ancho). Solo lo que de verdad es papel lleva sombra (`paper-sheet`: la pegatina del QR y las hojas de precios). Se borran `card.tsx`, `alert.tsx`, `status-badges.tsx` y `step-section.tsx`;
@@ -186,15 +187,16 @@ Cómo arrancarlo: con el backend de Docker en marcha (`AGENTS.md` §4), `pnpm --
   - la tienda cambia sus datos pocas veces: un diálogo por cambio deja la página limpia el resto del tiempo.
 - **Objetivo:** cada pantalla se entiende de un vistazo, con poco scroll. Lo que pide atención destaca por su color, no por una caja.
 - **Alternativa descartada:**
-  - **las tarjetas de shadcn con otra paleta:** el problema era la estructura (cajas dentro de cajas), no el color;
-  - **iconos 3D o imágenes generadas:** más peso y un servicio externo, para dibujos que en SVG ocupan poco y siguen los tokens.
+  - **las tarjetas de shadcn con otra paleta:** el problema era la estructura (cajas dentro de cajas), no el color.
 - **Si cambia el requisito:**
   - la marca definitiva sigue abierta en Pendientes. Se cambia en los tokens de `globals.css` y en `BrandMark`;
+  - las ilustraciones generadas con Meshy siguen abiertas en Pendientes. Si el fundador las aprueba, sustituyen a los dibujos de `src/components/art/`, que hoy son SVG propios;
   - una pantalla nueva se arma con `Section`, `DetailList` y `StatusText`. No se vuelve a `Card`, que ya no existe;
   - tests: `gauge.test.ts`, `format.test.ts` y los de cada `*-rules.ts`.
 - **Concepto:** **la jerarquía la da la estructura, no el adorno.** Una hoja con títulos, líneas y estados claros se lee mejor que muchas cajas iguales.
 
 ### D-150 · Impresoras: «lista» solo con precios, encender y apagar con deshacer, y añadirlas desde la red
+- **Estado:** Reemplazada por D-152 en la lista (ya no se agrupa por ubicación ni lleva menú: cada fila tiene todas sus acciones) y por D-153 en cómo se añade y se vincula una impresora (cuatro maneras y los pasos siguientes en el mismo diálogo; `device-picker.tsx` ya no existe). La regla de estado, el interruptor y la ficha siguen igual.
 - **Qué:**
   - **una sola regla de estado** para todo el panel (`printerReadiness`). Una impresora puede estar apagada, sin vincular, con un problema, sin conexión, sin precios o lista. Solo `Ready` cuenta como lista para los clientes: encendida, vinculada, en línea y con al menos un precio. Sustituye a los dos distintivos de D-146;
   - **los motivos, en palabras.** Los de la API siguen como en D-146 (`statusReasonsText`). Los de IPP más comunes también se traducen ahora (`lib/ipp-reasons.ts`: "The printer says: out of paper."). Uno que no está en la lista se muestra tal cual;
@@ -230,6 +232,7 @@ Cómo arrancarlo: con el backend de Docker en marcha (`AGENTS.md` §4), `pnpm --
 - **Concepto:** **una regla, un sitio.** Si cada pantalla decidiera por su cuenta qué es "lista", tarde o temprano dirían cosas distintas.
 
 ### D-151 · Conectores y ubicaciones: un código nuevo solo pregunta si corta algo, y revocar pide el nombre
+- **Estado:** Reemplazada por D-152 en dónde están las ubicaciones: tienen su pestaña, Locations, y sus ficheros pasan a `src/features/locations/`. Lo demás sigue igual.
 - **Qué:**
   - **lista de conectores:**
     - es una tabla con el estado de cada uno: "Seen 3 minutes ago", o hasta qué hora vale su código;
@@ -273,6 +276,72 @@ Cómo arrancarlo: con el backend de Docker en marcha (`AGENTS.md` §4), `pnpm --
   - tests: `connector-rules.test.ts`, `time-zones.test.ts`, `location-text.test.ts`.
 - **Concepto:** **preguntar solo cuando algo se pierde.** Una confirmación que aparece siempre deja de leerse.
 
+### D-152 · Locations y Printers en dos pestañas, y cada impresora con todas sus opciones a la vista
+- **Qué:**
+  - **decisión del fundador (10 dic 2026):** ubicaciones e impresoras van en dos pestañas separadas, y en la de impresoras están todas las opciones. El menú queda así: Overview, History, Locations, Printers, Connectors y Company profile;
+  - **Locations** (`/locations`): una sección plana por ubicación con:
+    - su dirección y su zona horaria (`locationLine`);
+    - su conector y lo único que le falta, resuelto ahí (`LocationConnector`): si no hay, la descarga y "Set up connector"; si espera o su código caducó, "Get pairing code"; si está apagado, lo dice;
+    - sus impresoras con su estado;
+    - las ubicaciones se crean, se editan y se borran aquí, y "Add printer" de cada sección abre el diálogo con esa ubicación elegida. Un enlace a una ubicación (`locationPath`) baja a su sección;
+  - **Printers** (`/printers`): una tabla plana con todas las impresoras, ordenadas por ubicación:
+    - filtros por estado (con sus cuentas, sobre la ubicación elegida), por ubicación (si hay más de una) y búsqueda;
+    - cada fila lo tiene todo a la vista, sin menú: estado, dónde imprime ("Link it" o "Change"), precios (se editan al pulsarlos), el interruptor, la página de prueba, la pegatina QR (descargar, imprimir y "Reissue…") y "Edit". Desvincular está en "Change" y en la ficha;
+  - **ninguna opción se ha quitado:** las que antes estaban en menús o solo en la ficha se ven ahora en la fila;
+  - las migas de la ficha son "Printers › nombre". La ubicación de una impresora o de un conector enlaza a su sección, y "Manage" de Company profile lleva a Locations.
+- **Dónde:**
+  - `src/app/shops/[tenantId]/locations/page.tsx`, `src/lib/routes.ts` (`locationsPath`, `locationPath`) y `src/features/shops/shop-shell.tsx`;
+  - `src/features/locations/`: `locations-page.tsx`, y `use-locations.ts`, `location-dialog.tsx`, `location-text.ts` y `location-errors.ts`, que vienen de `src/features/settings/`;
+  - `src/features/printers/`: `printers-page.tsx`, `price-cell.tsx`, `printer-page.tsx` y `qr-sticker.tsx` (`onReissue`);
+  - `src/features/connectors/location-connector.tsx`.
+- **Por qué:**
+  - la tienda piensa en dos cosas distintas: dónde está (dirección, impuestos, el PC con el conector) y qué imprime. Juntas en una página agrupada, había que bajar mucho, y las impresoras de las últimas ubicaciones no se veían;
+  - el menú «…» de cada fila escondía la mitad de las acciones: el fundador echó en falta opciones que seguían ahí.
+- **Objetivo:** cada impresora se gestiona desde su fila, sin buscar, y cada ubicación dice de un vistazo si su conector está listo.
+- **Alternativa descartada:**
+  - **la página agrupada con dos pestañas dentro:** seguía mezclando dos cosas en una URL y en una cabecera;
+  - **un menú «…» por fila:** cabe más, pero esconde justo lo que la tienda busca.
+- **Si cambia el requisito:**
+  - una acción nueva de impresora va como icono en `PrinterRow`, con su nombre al pasar el ratón, o en la ficha si se usa poco;
+  - con una sola ubicación, la columna Location no se muestra;
+  - tests: `connector-rules.test.ts` (`emptyLocationHint`), `printer-rules.test.ts` y `location-text.test.ts`.
+- **Concepto:** **lo que se usa, a la vista.** Un menú ahorra sitio a costa de que la tienda no sepa que la opción existe.
+
+### D-153 · Añadir y vincular una impresora de cuatro maneras, comprobada por el conector y sin cabos sueltos
+- **Qué:**
+  - **cuatro maneras** de decir qué impresora real imprime los pedidos (`PrinterFinder`). Son las mismas al añadir y, sin la última, al vincular o al cambiar el vínculo:
+    1. **Search network:** el conector busca en su red (D-132) y se elige una;
+    2. **By IP:** la dirección IP o el nombre, y el puerto si no es 631. El conector la sondea (PROTOCOL.md §8: prueba `/ipp/print` y después `/ipp`). Si contesta una sola impresora que se puede vincular, queda elegida;
+    3. **Full address:** IPP o IPPS, la dirección, el puerto (631) y la ruta (`/ipp/print`), con la dirección completa a la vista. El conector la comprueba antes de guardar, y la impresora se vincula con el uuid del dispositivo;
+    4. **Link later:** se añade con su nombre, su marca y su modelo, sin vincular (D-131);
+  - **sin comprobar, solo con el conector fuera de línea.** Si la ubicación tiene conector pero no está en línea (PC apagado, o conector sin emparejar), la dirección completa se puede guardar tal cual, sin uuid (D-130), con un aviso: con una dirección mal escrita, los pedidos van a otra impresora o a ninguna. Con el conector en línea, una dirección que no contesta no se guarda;
+  - **cada diálogo ve solo su búsqueda.** El conector guarda solo la última (D-133); `useStartedSearch` muestra únicamente la que pidió ese diálogo. Lo escrito en un modo de dirección pasa al otro;
+  - **sin cabos sueltos y sin salir del diálogo:**
+    - sin ubicaciones, se crea una ahí ("New location");
+    - sin conector, se descarga, se le pone nombre y se saca su código ahí (`LocationConnector`, `AddConnectorDialog` con la ubicación fija). Al emparejarse, "Continue" vuelve al diálogo, que lo ve en línea en unos segundos;
+    - con el PC apagado, lo dice y abre la dirección completa;
+    - una impresora sin PDF dice por qué no se puede elegir y cómo activarlo (`NoPdfHelp`);
+    - una ya añadida dice con qué nombre;
+  - **el modo inicial** depende del conector: buscar si está en línea, la dirección completa si existe pero no lo está, y "Link later" si no hay. Los modos que no se pueden usar se ven apagados, y la línea del conector explica por qué (`connectorHelp`);
+  - **los pasos siguientes, en el mismo diálogo** (`PrinterNextSteps`): vincular (si se dejó para después), precios, página de prueba y pegatina QR, numerados. El que toca destaca (`nextSetupStep`). Recién vinculada, "Offline" se explica como una espera de un minuto, no como una avería (`waitingForFirstReport`).
+- **Dónde:**
+  - `src/features/printers/`: `printer-finder.tsx` (sustituye a `device-picker.tsx`), `find-printer-rules.ts`, `printer-address.ts`, `add-printer-dialog.tsx`, `link-printer-dialog.tsx` (`UnlinkPrinterDialog`), `printer-next-steps.tsx`, `printer-rules.ts` (`typedPrinter`, `nextSetupStep`, `waitingForFirstReport`) y `use-printers.ts`;
+  - `src/features/connectors/`: `location-connector.tsx`, `no-pdf-help.tsx`, `use-discovery.ts` (`useStartedSearch`), `connector-rules.ts` (`connectorHelp`), `add-connector-dialog.tsx`, `pairing-code-dialog.tsx` (`afterPairing`) y `download-menu.tsx`.
+- **Por qué:**
+  - el fundador pidió añadir impresoras por IPP, por IP, por IP escrita a mano y por puerto, sin dejar puntos sueltos para emparejar una impresora en un local;
+  - la búsqueda de red no encuentra las impresoras que no se anuncian (otra subred, anuncios apagados), y la tienda sí sabe su IP;
+  - antes, sin conector en línea solo cabía añadirla sin vincular, y había que ir a Connectors para configurarlo.
+- **Objetivo:** que una tienda deje una impresora vendiendo desde un solo diálogo, sepa o no su dirección, y que nada se guarde mal sin avisar.
+- **Alternativa descartada:**
+  - **impresoras por el puerto 9100 (RAW), por LPD o por colas de Windows y CUPS:** el contrato (`ippUri`, `ProbeTarget`) y el protocolo del conector solo aceptan `ipp://` e `ipps://` (PROTOCOL.md §8). Es un cambio de protocolo y de contrato que decide el tech lead: queda en Pendientes;
+  - **guardar sin comprobar también con el conector en línea:** si el conector puede comprobarla y no contesta, guardarla deja una impresora que no imprime;
+  - **mostrar la última búsqueda del conector, la pidiera quien la pidiera:** otra pantalla u otro modo pudo pedirla, y la lista no correspondería a lo que se ve.
+- **Si cambia el requisito:**
+  - si el protocolo acepta otros esquemas, se añaden a `IPP_SCHEMES` y a `buildIppUri`, y manda el contrato;
+  - un modo nuevo va en `FINDER_MODES`, `finderModeBlocker` y `MODE_TEXT`;
+  - tests: `printer-address.test.ts`, `find-printer-rules.test.ts`, `printer-rules.test.ts` y `connector-rules.test.ts`.
+- **Concepto:** **comprobar antes de guardar, y decir el riesgo cuando no se puede.** Una dirección que nadie comprobó es una apuesta: si la tienda la elige, que sea sabiendo lo que se juega.
+
 ## Pendientes
 
 | Tema | Quién decide | Dónde impacta |
@@ -283,3 +352,5 @@ Cómo arrancarlo: con el backend de Docker en marcha (`AGENTS.md` §4), `pnpm --
 | Tests de las pantallas en un navegador (Playwright o similar) contra el backend de Docker | Tech lead + vibe coder | `apps/admin` |
 | Marca del panel: logo, colores y plantilla de la pegatina del QR | Tech lead (negocio) | `globals.css`, `qr-sticker.tsx` (D-143, D-149) |
 | Ruta para borrar una ubicación (`DELETE …/locations/:id`) y qué pasa con sus impresoras y conectores | Tech lead | API del admin, contrato, `location-dialog.tsx` (D-151) |
+| Ilustraciones del panel generadas con Meshy: si se usan y con qué cuenta | Fundador | `src/components/art/` (D-149) |
+| Impresoras sin IPP (puerto 9100, LPD, colas de Windows o CUPS): el contrato y el protocolo solo aceptan `ipp://` e `ipps://` (§8) | Tech lead | `PROTOCOL.md` §8, contrato (`ippUri`, `ProbeTarget`), conector (D-153) |

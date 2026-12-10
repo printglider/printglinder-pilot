@@ -21,7 +21,7 @@ import { useApi } from '@/lib/api/api-provider';
 import { ERROR_TEXT, errorText } from '@/lib/api/error-messages';
 import { queryKeys } from '@/lib/api/query-keys';
 import { countOf, formatDate, formatDateTime, formatTime } from '@/lib/format';
-import { connectorsPath, printerPath, printersPath } from '@/lib/routes';
+import { connectorsPath, locationPath, printerPath } from '@/lib/routes';
 import { useNow } from '@/lib/use-now';
 import { printerReadiness } from '../printers/printer-rules';
 import { usePrinters } from '../printers/use-printers';
@@ -151,7 +151,7 @@ function ConnectorView({ agent }: { agent: AgentResponse }) {
         <Section title="Details" className="flex-[1_1_380px]">
           <DetailList>
             <DetailItem term="Location">
-              <Link href={printersPath(tenantId)} className="text-primary font-semibold underline-offset-4 hover:underline">
+              <Link href={locationPath(tenantId, agent.location.id)} className="text-primary font-semibold underline-offset-4 hover:underline">
                 {agent.location.name}
               </Link>
             </DetailItem>

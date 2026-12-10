@@ -1,9 +1,9 @@
 'use client';
 
-import type { AgentResponse, DiscoveredPrinterResponse, PrinterCreateBody, PrinterResponse } from '@selfprint/api-contract';
-import { useMutation } from '@tanstack/react-query';
-import { LoaderCircleIcon } from 'lucide-react';
-import { useId, useState } from 'react';
+import type { PrinterCreateBody, PrinterResponse } from '@selfprint/api-contract';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { LoaderCircleIcon, MapPinPlusIcon } from 'lucide-react';
+import { useId, useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 import { ErrorAlert } from '@/components/app/error-alert';
 import { Button } from '@/components/ui/button';
@@ -13,96 +13,164 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useApi } from '@/lib/api/api-provider';
 import { errorText } from '@/lib/api/error-messages';
+import { queryKeys } from '@/lib/api/query-keys';
 import { VENDOR_OPTIONS } from '@/lib/labels';
 import { useNow } from '@/lib/use-now';
 import { connectorState, locationConnector } from '../connectors/connector-rules';
+import { LocationConnector } from '../connectors/location-connector';
 import { useAgents } from '../connectors/use-agents';
-import { useLocations } from '../settings/use-locations';
+import { LocationDialog } from '../locations/location-dialog';
+import { useLocations } from '../locations/use-locations';
 import { useShop } from '../shops/shop-context';
-import { ConnectorNotReady, DevicePicker } from './device-picker';
-import { NAME_MAX, printerFromDevice, savePrinterError, suggestedPrinterName } from './printer-rules';
+import { activeFinderMode, FINDER_MODES, type FinderMode } from './find-printer-rules';
+import { PrinterFinder, useFinderChoice, type FinderChoice } from './printer-finder';
+import { PrinterNextSteps } from './printer-next-steps';
+import { NAME_MAX, printerFromDevice, savePrinterError, suggestedPrinterName, typedPrinter } from './printer-rules';
 import { useRefreshPrinters } from './use-printers';
 
 /**
- * Add a printer the way a shop thinks of it (D-131, D-134): the location's connector looks for printers on its
- * network, the shop picks one and names it, and the printer is created already linked, in one request. Without
- * a connector online it can still be added unlinked, and linked later from a search.
+ * Add a printer with nothing left loose (D-131, D-134, D-153): its location (or a new one, from here), the
+ * location's connector (set up and paired from here), the real printer that prints its orders, found one of four
+ * ways, and the name customers see. It is created in one request, linked when it can be. Then the same dialog
+ * lists what it still needs: prices, a test page and its QR sticker.
  */
-export function AddPrinterDialog({
-  open,
-  onOpenChange,
-  defaultLocationId,
-  onAdded,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  defaultLocationId?: string;
-  onAdded: (printer: PrinterResponse) => void;
-}) {
+export function AddPrinterDialog({ open, onOpenChange, defaultLocationId }: { open: boolean; onOpenChange: (open: boolean) => void; defaultLocationId?: string }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[600px]">
-        <DialogHeader>
-          <DialogTitle>Add a printer</DialogTitle>
-          <DialogDescription>The connector looks for printers on its network. Pick one and give it a name customers will see.</DialogDescription>
-        </DialogHeader>
-        {open ? (
-          <AddPrinterBody
-            {...(defaultLocationId ? { defaultLocationId } : {})}
-            onAdded={(printer) => {
-              onOpenChange(false);
-              onAdded(printer);
-            }}
-            onCancel={() => onOpenChange(false)}
-          />
-        ) : null}
+      <DialogContent className="sm:max-w-[640px]">
+        {open ? <AddPrinterFlow {...(defaultLocationId ? { defaultLocationId } : {})} onClose={() => onOpenChange(false)} /> : null}
       </DialogContent>
     </Dialog>
   );
 }
 
+/** The dialog's two moments: adding, then what's next. Rendered only while open, so a new one starts empty. */
+function AddPrinterFlow({ defaultLocationId, onClose }: { defaultLocationId?: string; onClose: () => void }) {
+  const [added, setAdded] = useState<PrinterResponse | null>(null);
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>{added ? `${added.name} is added` : 'Add a printer'}</DialogTitle>
+        <DialogDescription>
+          {added ? 'Finish these steps and it takes orders.' : 'Say where it is and which printer at the shop prints its orders.'}
+        </DialogDescription>
+      </DialogHeader>
+      {added ? (
+        <PrinterNextSteps printer={added} onDone={onClose} />
+      ) : (
+        <AddPrinterBody {...(defaultLocationId ? { defaultLocationId } : {})} onAdded={setAdded} onCancel={onClose} />
+      )}
+    </>
+  );
+}
+
+const SUBMIT_LABEL: Record<FinderChoice['kind'], string> = { device: 'Add printer', address: 'Add without checking', later: 'Add printer' };
+
 function AddPrinterBody({ defaultLocationId, onAdded, onCancel }: { defaultLocationId?: string; onAdded: (printer: PrinterResponse) => void; onCancel: () => void }) {
   const { tenantId } = useShop();
   const api = useApi();
+  const queryClient = useQueryClient();
   const refresh = useRefreshPrinters(tenantId);
   const locations = useLocations(tenantId);
-  const agents = useAgents(tenantId);
+  // Every few seconds while open: a PC turned on, or a connector just paired, opens the search without a reload.
+  const agents = useAgents(tenantId, 5_000);
   const now = useNow(30_000);
+  const ids = { location: useId(), name: useId(), vendor: useId(), model: useId() };
   const [chosenLocation, setChosenLocation] = useState<string | null>(defaultLocationId ?? null);
-  const [manual, setManual] = useState(false);
-  const locationId = chosenLocation ?? locations.data?.[0]?.id ?? '';
-  const connector = agents.data ? locationConnector(agents.data, locationId, now) : null;
-  const online = connector !== null && connectorState(connector, now).kind === 'online';
+  const [addingLocation, setAddingLocation] = useState(false);
+  const [chosenMode, setChosenMode] = useState<FinderMode | null>(null);
+  const [typedName, setTypedName] = useState<string | null>(null);
+  const [vendor, setVendor] = useState<PrinterCreateBody['vendor']>('OTHER');
+  const [model, setModel] = useState('');
+
+  const location = locations.data?.find((item) => item.id === chosenLocation) ?? locations.data?.[0] ?? null;
+  const connector = agents.data && location ? locationConnector(agents.data, location.id, now) : null;
+  const state = connector ? connectorState(connector, now) : null;
+  const mode = activeFinderMode(chosenMode, FINDER_MODES, connector && state ? { name: connector.name, kind: state.kind } : null);
+  const finder = useFinderChoice(mode, connector?.id ?? null);
+  const choice = finder.choice;
+  // What the shop typed or, until then, the name of the printer it picked: another pick or location changes it.
+  const name = typedName ?? (choice?.kind === 'device' ? suggestedPrinterName(choice.device) : '');
+  const trimmed = name.trim();
+  const nameOk = trimmed.length > 0 && trimmed.length <= NAME_MAX;
+  // Brand and model only for a printer typed by hand: one that answered brings its own (printerFromDevice).
+  const typedDetails = (mode === 'address' || mode === 'later') && choice?.kind !== 'device';
 
   const create = useMutation({
     mutationFn: (body: PrinterCreateBody) => api('createPrinter', { params: { tenantId }, body }),
     onSuccess: async (printer) => {
+      queryClient.setQueryData(queryKeys.printer(tenantId, printer.id), printer);
       await refresh();
       onAdded(printer);
     },
     onError: (error) => toast.error(errorText(error, savePrinterError)),
   });
 
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!location || !choice || !nameOk || create.isPending) return;
+    if (choice.kind === 'device') {
+      if (!connector) return;
+      create.mutate({ ...printerFromDevice(choice.device, { name: trimmed, locationId: location.id, agentId: connector.id }), enabled: true });
+      return;
+    }
+    const link = choice.kind === 'address' && connector ? { agentId: connector.id, uri: choice.uri } : null;
+    create.mutate({ ...typedPrinter({ name, vendor, model, locationId: location.id }, link), enabled: true });
+  };
+
   if (locations.isError) return <ErrorAlert error={locations.error} onRetry={() => void locations.refetch()} />;
+  if (agents.isError) return <ErrorAlert error={agents.error} onRetry={() => void agents.refetch()} />;
   if (!locations.data || !agents.data) return <LoaderCircleIcon className="text-muted-foreground mx-auto size-6 animate-spin" aria-label="Loading" />;
-  if (locations.data.length === 0) {
-    return <p className="text-muted-foreground">Add a location first: every printer belongs to one.</p>;
+
+  const newLocation = (
+    <LocationDialog
+      open={addingLocation}
+      onOpenChange={setAddingLocation}
+      onSaved={(saved) => {
+        setChosenLocation(saved.id);
+        finder.onChoice(null);
+      }}
+    />
+  );
+
+  if (!location) {
+    return (
+      <>
+        <div className="grid justify-items-start gap-3">
+          <p className="text-muted-foreground">
+            Every printer belongs to a location, like a store or a library branch. Add the first one: its address sets the sales tax and its time
+            zone.
+          </p>
+          <Button onClick={() => setAddingLocation(true)}>
+            <MapPinPlusIcon aria-hidden />
+            Add location
+          </Button>
+        </div>
+        {newLocation}
+      </>
+    );
   }
 
   return (
-    <div className="grid gap-5">
+    <>
       <div className="grid gap-2">
-        <Label htmlFor="add-printer-location">Location</Label>
-        <Select value={locationId} onValueChange={setChosenLocation} disabled={create.isPending}>
-          <SelectTrigger id="add-printer-location" className="w-full">
+        <div className="flex items-center justify-between gap-3">
+          <Label htmlFor={ids.location}>Location</Label>
+          <Button type="button" variant="ghost" size="sm" className="-my-1.5" onClick={() => setAddingLocation(true)} disabled={create.isPending}>
+            <MapPinPlusIcon aria-hidden />
+            New location
+          </Button>
+        </div>
+        <Select value={location.id} onValueChange={setChosenLocation} disabled={create.isPending}>
+          <SelectTrigger id={ids.location} className="w-full">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {locations.data.map((location) => {
-              const served = locationConnector(agents.data, location.id, now);
+            {locations.data.map((item) => {
+              const served = locationConnector(agents.data, item.id, now);
               return (
-                <SelectItem key={location.id} value={location.id}>
-                  {location.name}
+                <SelectItem key={item.id} value={item.id}>
+                  {item.name}
                   {served ? `, on ${served.name}` : ', no connector yet'}
                 </SelectItem>
               );
@@ -110,174 +178,72 @@ function AddPrinterBody({ defaultLocationId, onAdded, onCancel }: { defaultLocat
           </SelectContent>
         </Select>
       </div>
-      {manual || !online ? (
-        <>
-          {!manual ? <NoSearchNote connector={connector} now={now} onManual={() => setManual(true)} /> : null}
-          {manual ? (
-            <ManualForm
-              pending={create.isPending}
-              onCancel={onCancel}
-              onSearchInstead={online ? () => setManual(false) : undefined}
-              onSubmit={(fields) => create.mutate({ ...fields, locationId, enabled: true })}
-            />
-          ) : (
-            <DialogFooter>
-              <Button type="button" variant="ghost" onClick={onCancel}>
-                Cancel
-              </Button>
-            </DialogFooter>
-          )}
-        </>
-      ) : (
-        <FindAndPick
-          key={connector.id}
-          agent={connector}
-          pending={create.isPending}
-          onCancel={onCancel}
-          onManual={() => setManual(true)}
-          onSubmit={(device, name) =>
-            create.mutate({ ...printerFromDevice(device, { name, locationId, agentId: connector.id }), enabled: true })
-          }
+
+      <LocationConnector key={location.id} location={location} connector={connector} now={now} explain afterPairing="continue" />
+
+      {mode ? (
+        <PrinterFinder
+          // Another location or connector starts the finder afresh; never the same key as LocationConnector above.
+          key={`${location.id}/${connector?.id ?? 'none'}`}
+          connector={connector}
+          now={now}
+          modes={FINDER_MODES}
+          mode={mode}
+          onModeChange={setChosenMode}
+          onChoice={finder.onChoice}
         />
-      )}
-    </div>
-  );
-}
-
-/** No search at this location: why, and adding it unlinked. */
-function NoSearchNote({ connector, now, onManual }: { connector: AgentResponse | null; now: number; onManual: () => void }) {
-  return (
-    <div className="grid gap-3">
-      <ConnectorNotReady connector={connector} now={now} />
-      <p className="text-muted-foreground text-sm">
-        You can also{' '}
-        <button type="button" onClick={onManual} className="text-primary font-semibold underline-offset-4 hover:underline">
-          add it now without linking
-        </button>{' '}
-        and link it later from its page.
-      </p>
-    </div>
-  );
-}
-
-function FindAndPick({
-  agent,
-  pending,
-  onCancel,
-  onManual,
-  onSubmit,
-}: {
-  agent: AgentResponse;
-  pending: boolean;
-  onCancel: () => void;
-  onManual: () => void;
-  onSubmit: (device: DiscoveredPrinterResponse, name: string) => void;
-}) {
-  const [picked, setPicked] = useState<DiscoveredPrinterResponse | null>(null);
-  const [name, setName] = useState('');
-  const nameId = useId();
-  const nameOk = name.trim().length > 0 && name.trim().length <= NAME_MAX;
-
-  return (
-    <>
-      <DevicePicker
-        agent={agent}
-        picked={picked}
-        onPick={(device) => {
-          setPicked(device);
-          setName(device ? suggestedPrinterName(device) : '');
-        }}
-        aside={
-          <button type="button" onClick={onManual} className="text-primary text-sm font-semibold underline-offset-4 hover:underline">
-            Add it without linking
-          </button>
-        }
-      />
-      {picked ? (
-        <div className="grid gap-2">
-          <Label htmlFor={nameId}>Name customers will see</Label>
-          <Input id={nameId} value={name} onChange={(event) => setName(event.target.value)} maxLength={NAME_MAX} autoComplete="off" />
-          <p className="text-muted-foreground text-[13px]">It starts without prices, so customers can&apos;t order from it until you add them.</p>
-        </div>
       ) : null}
-      <DialogFooter>
-        <Button type="button" variant="ghost" onClick={onCancel} disabled={pending}>
-          Cancel
-        </Button>
-        <Button type="button" disabled={!picked || !nameOk || pending} onClick={() => picked && onSubmit(picked, name.trim())}>
-          {pending ? 'Adding…' : 'Add printer'}
-        </Button>
-      </DialogFooter>
-    </>
-  );
-}
 
-/** A printer without a device yet (D-131): its name, brand and model. It is linked later, from a search. */
-function ManualForm({
-  pending,
-  onCancel,
-  onSearchInstead,
-  onSubmit,
-}: {
-  pending: boolean;
-  onCancel: () => void;
-  onSearchInstead: (() => void) | undefined;
-  onSubmit: (fields: Pick<PrinterCreateBody, 'name' | 'vendor' | 'model'>) => void;
-}) {
-  const [name, setName] = useState('');
-  const [vendor, setVendor] = useState<PrinterCreateBody['vendor']>('OTHER');
-  const [model, setModel] = useState('');
-  const ids = { name: useId(), vendor: useId(), model: useId() };
-  const nameOk = name.trim().length > 0 && name.trim().length <= NAME_MAX;
-  return (
-    <form
-      className="grid gap-4"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (nameOk) onSubmit({ name: name.trim(), vendor, model: model.trim() === '' ? null : model.trim() });
-      }}
-    >
-      <div className="grid gap-2">
-        <Label htmlFor={ids.name}>Name customers will see</Label>
-        <Input id={ids.name} value={name} onChange={(event) => setName(event.target.value)} maxLength={NAME_MAX} placeholder="e.g. Front desk" autoComplete="off" />
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2">
+      <form onSubmit={submit} className="grid gap-4">
         <div className="grid gap-2">
-          <Label htmlFor={ids.vendor}>Brand</Label>
-          <Select value={vendor} onValueChange={(value) => setVendor(value as PrinterCreateBody['vendor'])}>
-            <SelectTrigger id={ids.vendor} className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {VENDOR_OPTIONS.map((option) => (
-                <SelectItem key={option.value} value={option.value}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <Label htmlFor={ids.name}>Name customers will see</Label>
+          <Input
+            id={ids.name}
+            value={name}
+            onChange={(event) => setTypedName(event.target.value)}
+            maxLength={NAME_MAX}
+            placeholder="e.g. Front desk"
+            autoComplete="off"
+          />
         </div>
-        <div className="grid gap-2">
-          <Label htmlFor={ids.model}>Model</Label>
-          <Input id={ids.model} value={model} onChange={(event) => setModel(event.target.value)} maxLength={NAME_MAX} placeholder="Optional" autoComplete="off" />
-        </div>
-      </div>
-      <p className="text-muted-foreground text-[13px]">
-        It starts unlinked and without prices: customers can&apos;t order from it until it is linked to a printer and has prices.
-      </p>
-      <DialogFooter>
-        {onSearchInstead ? (
-          <Button type="button" variant="ghost" className="sm:mr-auto" onClick={onSearchInstead}>
-            Find it on the network instead
-          </Button>
+        {typedDetails ? (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-2">
+              <Label htmlFor={ids.vendor}>Brand</Label>
+              <Select value={vendor} onValueChange={(value) => setVendor(value as PrinterCreateBody['vendor'])}>
+                <SelectTrigger id={ids.vendor} className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {VENDOR_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor={ids.model}>Model</Label>
+              <Input id={ids.model} value={model} onChange={(event) => setModel(event.target.value)} maxLength={NAME_MAX} placeholder="Optional" autoComplete="off" />
+            </div>
+          </div>
         ) : null}
-        <Button type="button" variant="ghost" onClick={onCancel} disabled={pending}>
-          Cancel
-        </Button>
-        <Button type="submit" disabled={!nameOk || pending}>
-          {pending ? 'Adding…' : 'Add printer'}
-        </Button>
-      </DialogFooter>
-    </form>
+        <p className="text-muted-foreground text-[13px]">
+          {mode === 'later'
+            ? "It takes no orders until it's linked to the printer at the shop and has prices. The next step shows how."
+            : 'It starts without prices: the next step adds them, then a test page and its QR sticker.'}
+        </p>
+        <DialogFooter>
+          <Button type="button" variant="ghost" onClick={onCancel} disabled={create.isPending}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={!choice || !nameOk || create.isPending}>
+            {create.isPending ? 'Adding…' : SUBMIT_LABEL[choice?.kind ?? 'device']}
+          </Button>
+        </DialogFooter>
+      </form>
+      {newLocation}
+    </>
   );
 }
