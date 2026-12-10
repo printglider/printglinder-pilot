@@ -560,7 +560,7 @@ function LinkDeviceDialog({ agent, device }: { agent: AgentResponse; device: Dis
  * with a link to the printer's own settings page on the shop's network (it only opens from a PC in the shop).
  */
 function NoPdfHelp({ device }: { device: DiscoveredPrinterResponse }) {
-  const settingsUrl = `http://${device.host}`;
+  const settingsUrl = printerSettingsUrl(device.host);
   return (
     <Dialog>
       <DialogTrigger asChild>
@@ -593,14 +593,33 @@ function NoPdfHelp({ device }: { device: DiscoveredPrinterResponse }) {
           </p>
         </div>
         <DialogFooter>
-          <Button asChild variant="outline">
-            <a href={settingsUrl} target="_blank" rel="noreferrer noopener">
-              <ExternalLinkIcon />
-              Open printer settings ({device.host})
-            </a>
-          </Button>
+          {settingsUrl ? (
+            <Button asChild variant="outline">
+              <a href={settingsUrl} target="_blank" rel="noreferrer noopener">
+                <ExternalLinkIcon />
+                Open printer settings ({device.host})
+              </a>
+            </Button>
+          ) : (
+            <span className="text-muted-foreground text-sm">Printer address: {device.host}</span>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>
   );
+}
+
+/**
+ * The host comes from the shop's network: untrusted. Only a bare IPv4 address or host name (optionally with a port)
+ * becomes a link, rebuilt from the parsed URL; anything else is shown as text.
+ */
+export function printerSettingsUrl(host: string): string | null {
+  if (!/^[A-Za-z0-9.-]{1,253}(:\d{1,5})?$/.test(host)) return null;
+  try {
+    const url = new URL(`http://${host}`);
+    if (url.username || url.password || url.pathname !== '/' || url.search || url.hash) return null;
+    return `${url.protocol}//${url.host}`;
+  } catch {
+    return null;
+  }
 }
