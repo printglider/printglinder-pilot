@@ -20,7 +20,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function call<T>(method: string, path: string, token: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
   const h: Record<string, string> = token ? { authorization: `Bearer ${token}`, ...headers } : { ...headers };
   if (body !== undefined) h['content-type'] = 'application/json';
-  const res = await fetch(`${API_URL}${path}`, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) });
+  const res = await fetch(`${API_URL}${path}`, { method, headers: h, body: body === undefined ? null : JSON.stringify(body) });
   const text = await res.text();
   if (!res.ok) {
     let code = `HTTP ${res.status}`;
