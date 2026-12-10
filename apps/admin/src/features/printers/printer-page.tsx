@@ -87,7 +87,7 @@ export function PrinterPage({ printerId }: { printerId: string }) {
         <QrCard printer={data} />
       </StepSection>
       <StepSection step={5} title="Print a test page" description="Send one page to the printer to check that everything works.">
-        <TestPageCard printer={data} ready={!reason && data.status !== 'OFFLINE' && data.status !== 'ERROR'} />
+        <TestPageCard printer={data} />
       </StepSection>
     </div>
   );

@@ -1,4 +1,5 @@
 import type { PrinterResponse } from '@selfprint/api-contract';
+import { COLOR_MODES, PAPER_SIZES, type ColorMode, type PaperSize } from '@selfprint/domain';
 import type { ApiErrorCode } from '@/lib/api/client';
 import { commonErrorMessage, ERROR_TEXT, type ErrorText } from '@/lib/api/error-messages';
 
@@ -90,5 +91,46 @@ export function printerPathError(
       return ERROR_TEXT.qrVersionExhausted;
     default:
       return commonErrorMessage(code);
+  }
+}
+
+/** A paper size and color a test page can be printed in: one the printer has a price for. */
+export interface TestPageChoice {
+  readonly paperSize: PaperSize;
+  readonly colorMode: ColorMode;
+}
+
+/** The priced paper sizes and colors, in the order of the price list: Letter first, black and white first. */
+export function testPageChoices(printer: Pick<PrinterResponse, 'prices'>): TestPageChoice[] {
+  return PAPER_SIZES.flatMap((paperSize) =>
+    COLOR_MODES.filter((colorMode) => printer.prices.some((p) => p.paperSize === paperSize && p.colorMode === colorMode)).map(
+      (colorMode) => ({ paperSize, colorMode }),
+    ),
+  );
+}
+
+/**
+ * Why the test page can't be printed now, or null. It is printed like a customer order, so it needs the same: the
+ * printer enabled, linked, online without errors, and a price. The API still decides; this says what to fix first.
+ */
+export function testPageBlocker(printer: Pick<PrinterResponse, 'linked' | 'enabled' | 'status' | 'prices'>): string | null {
+  if (!printer.enabled) return 'The printer is disabled. Enable it in Printer settings first.';
+  if (!printer.linked) return 'Link it to the real printer on your network first.';
+  if (printer.status === 'ERROR') return 'The printer reports a problem. Fix it and try again.';
+  if (printer.status !== 'ONLINE') return "The printer is offline. Check that it's on, and that the shop's PC with the connector is on.";
+  if (printer.prices.length === 0) return 'Add a price first, in Prices: the test page is printed like a customer order.';
+  return null;
+}
+
+/** What the test page says when the API refuses a step: the refusals a shop can fix in plain words, any other as is. */
+export function testPageFailureText(code: string): string {
+  switch (code) {
+    case 'PRICE_NOT_CONFIGURED':
+      return 'This printer has no price for that paper and color. Add one in Prices first.';
+    case 'PRINTER_NOT_ACCEPTING_ORDERS':
+    case 'PRINTER_UNAVAILABLE':
+      return 'The printer stopped taking orders: it went offline, or was disabled or unlinked. Check it and try again.';
+    default:
+      return `Failed: ${code}`;
   }
 }

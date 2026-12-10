@@ -1,18 +1,25 @@
 'use client';
 
 import type { CreateOrderResponse, DocumentUploadResponse, OrderResponse, PrinterResponse } from '@selfprint/api-contract';
+import type { PaperSize } from '@selfprint/domain';
 import { CheckCircle2Icon, LoaderCircleIcon, PrinterIcon, XCircleIcon } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useApi } from '@/lib/api/api-provider';
 import { API_URL } from '@/lib/config';
+import { COLOR_MODE_LABEL, PAPER_SIZE_LABEL } from '@/lib/labels';
 import { useShop } from '../shops/shop-context';
+import { testPageBlocker, testPageChoices, testPageFailureText, type TestPageChoice } from './printer-rules';
 
 /**
  * Pilot only: "Print test page" runs the whole real flow (QR order, upload, doc-worker, fake payment,
  * job.dispatch to the connector, printing) with a generated one-page PDF, the same steps as
  * apps/api/scripts/dev-order.ts (D-148). Payment uses the fake provider, so no money moves.
+ * Before it starts, the card checks what a customer order needs (the printer enabled, linked and online, and a
+ * price) and offers only the paper sizes and colors with a price.
  */
 const FINAL = ['COMPLETED', 'PARTIAL', 'NEEDS_ATTENTION', 'CANCELLED', 'EXPIRED', 'REJECTED'];
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -37,30 +44,47 @@ async function call<T>(method: string, path: string, token: string, body?: unkno
 /** PDF text: only printable ASCII, with ( ) \ escaped. */
 const pdfText = (s: string) => s.replace(/[^\x20-\x7e]/g, '?').replace(/([()\\])/g, '\\$1');
 
-/** The test document: a one-page Letter PDF built by hand, with a correct xref table. */
-export function testPagePdf(lines: { printer: string; shop: string; code: string; when: string }): Uint8Array {
+/** Page size in points (1/72 inch) of each paper a shop can price. */
+const PAGE_POINTS: Record<PaperSize, readonly [width: number, height: number]> = {
+  LETTER: [612, 792],
+  LEGAL: [612, 1008],
+  TABLOID: [792, 1224],
+};
+
+/** Color patches of a color test page, in RGB: cyan, magenta, yellow, red, green and blue. */
+const COLOR_PATCHES = ['0 1 1', '1 0 1', '1 1 0', '1 0 0', '0 1 0', '0 0 1'];
+
+/**
+ * The test document: one page of the chosen paper, built by hand, with a correct xref table. The layout is drawn for
+ * Letter and stays at the top of taller sheets; a color test adds color patches under the gray scale.
+ */
+export function testPagePdf(lines: { printer: string; shop: string; code: string; when: string } & TestPageChoice): Uint8Array {
+  const [width, height] = PAGE_POINTS[lines.paperSize];
+  const top = height - 792;
   const rows: [number, number, string][] = [
-    [22, 660, 'PrintGlider - Test page'],
-    [13, 610, 'If you can read this, the whole flow works:'],
-    [12, 588, 'admin panel > cloud > Edge Connector > printer.'],
-    [12, 540, `Printer: ${lines.printer}`],
-    [12, 520, `Shop: ${lines.shop}`],
-    [12, 500, `Test code: ${lines.code}`],
-    [12, 480, `Sent: ${lines.when}`],
+    [22, 660 + top, 'PrintGlider - Test page'],
+    [13, 610 + top, 'If you can read this, the whole flow works:'],
+    [12, 588 + top, 'admin panel > cloud > Edge Connector > printer.'],
+    [12, 540 + top, `Printer: ${lines.printer}`],
+    [12, 520 + top, `Shop: ${lines.shop}`],
+    [12, 500 + top, `Paper: ${PAPER_SIZE_LABEL[lines.paperSize]}, ${COLOR_MODE_LABEL[lines.colorMode].toLowerCase()}`],
+    [12, 480 + top, `Test code: ${lines.code}`],
+    [12, 460 + top, `Sent: ${lines.when}`],
     [10, 120, 'Pilot test. No charge: the payment is simulated.'],
   ];
   const text = rows.map(([size, y, t]) => `BT /F1 ${size} Tf 72 ${y} Td (${pdfText(t)}) Tj ET`).join('\n');
-  // A frame and a gray scale, to see margins and toner at a glance.
+  // A frame and a gray scale, to see margins and toner at a glance, and color patches on a color test.
   const art = [
-    '2 w 54 54 504 684 re S',
-    ...[0, 1, 2, 3, 4].map((i) => `${(i * 0.25).toFixed(2)} g ${72 + i * 90} 380 80 60 re f`),
+    `2 w 54 54 ${width - 108} ${height - 108} re S`,
+    ...[0, 1, 2, 3, 4].map((i) => `${(i * 0.25).toFixed(2)} g ${72 + i * 90} ${380 + top} 80 60 re f`),
+    ...(lines.colorMode === 'COLOR' ? COLOR_PATCHES.map((rgb, i) => `${rgb} rg ${72 + i * 75} ${290 + top} 60 60 re f`) : []),
     '0 g',
   ].join('\n');
   const stream = `${art}\n${text}`;
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} ${height}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>`,
     `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
   ];
@@ -78,16 +102,22 @@ export function testPagePdf(lines: { printer: string; shop: string; code: string
 
 type Step = { text: string; state: 'busy' | 'ok' | 'error' };
 
-export function TestPageCard({ printer, ready }: { printer: PrinterResponse; ready: boolean }) {
+const choiceKey = (choice: TestPageChoice) => `${choice.paperSize}/${choice.colorMode}`;
+
+export function TestPageCard({ printer }: { printer: PrinterResponse }) {
   const { tenantId, name: shopName } = useShop();
   const api = useApi();
   const [steps, setSteps] = useState<Step[]>([]);
   const [running, setRunning] = useState(false);
+  const [picked, setPicked] = useState<string | null>(null);
+  const blocker = testPageBlocker(printer);
+  const choices = testPageChoices(printer);
+  const choice = choices.find((c) => choiceKey(c) === picked) ?? choices[0];
 
   const push = (text: string, state: Step['state'] = 'busy') =>
     setSteps((s) => [...s.map((x) => (x.state === 'busy' ? { ...x, state: 'ok' as const } : x)), { text, state }]);
 
-  async function run() {
+  async function run(paper: TestPageChoice) {
     setRunning(true);
     setSteps([]);
     try {
@@ -97,7 +127,7 @@ export function TestPageCard({ printer, ready }: { printer: PrinterResponse; rea
       const token = order.accessToken;
 
       push('Uploading the test page…');
-      const file = testPagePdf({ printer: printer.name, shop: `${shopName} - ${printer.location.name}`, code: order.shortCode, when: new Date().toUTCString() });
+      const file = testPagePdf({ printer: printer.name, shop: `${shopName} - ${printer.location.name}`, code: order.shortCode, when: new Date().toUTCString(), ...paper });
       const upload = await call<DocumentUploadResponse>('POST', `/orders/${order.orderId}/document`, token, {
         filename: 'printglider-test-page.pdf',
         contentType: 'application/pdf',
@@ -119,7 +149,7 @@ export function TestPageCard({ printer, ready }: { printer: PrinterResponse; rea
       if (view.status !== 'READY') throw new Error(`file not accepted (${view.status})`);
 
       push('Sending it to the printer…');
-      await call('PUT', `/orders/${order.orderId}/options`, token, { paperSize: 'LETTER', colorMode: 'BW', duplex: false, copies: 1 });
+      await call('PUT', `/orders/${order.orderId}/options`, token, { ...paper, duplex: false, copies: 1 });
       await call('POST', `/orders/${order.orderId}/payment`, token, { sourceToken: 'fake-ok' }, { 'idempotency-key': crypto.randomUUID() });
 
       push('Waiting for the printer…');
@@ -132,7 +162,7 @@ export function TestPageCard({ printer, ready }: { printer: PrinterResponse; rea
       else if (FINAL.includes(view.status)) push(`The printer did not finish it: ${view.status}. Test code ${order.shortCode}.`, 'error');
       else push(`No answer from the connector after 3 minutes. Is the shop's PC on? Test code ${order.shortCode}.`, 'error');
     } catch (e) {
-      push(`Failed: ${e instanceof Error ? e.message : String(e)}`, 'error');
+      push(testPageFailureText(e instanceof Error ? e.message : String(e)), 'error');
     } finally {
       setRunning(false);
     }
@@ -142,12 +172,25 @@ export function TestPageCard({ printer, ready }: { printer: PrinterResponse; rea
     <Card>
       <CardHeader>
         <CardTitle>Test page</CardTitle>
-        <CardDescription>
-          {ready
-            ? 'Prints one page the same way a customer order does. No charge.'
-            : 'Available once the printer is linked, online and taking orders.'}
-        </CardDescription>
+        <CardDescription>{blocker ?? 'Prints one page the same way a customer order does. No charge.'}</CardDescription>
       </CardHeader>
+      {choice ? (
+        <CardContent className="grid gap-2">
+          <Label htmlFor="test-page-paper">Paper and color</Label>
+          <Select value={choiceKey(choice)} onValueChange={setPicked} disabled={running}>
+            <SelectTrigger id="test-page-paper" className="w-64">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {choices.map((c) => (
+                <SelectItem key={choiceKey(c)} value={choiceKey(c)}>
+                  {PAPER_SIZE_LABEL[c.paperSize]} · {COLOR_MODE_LABEL[c.colorMode]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </CardContent>
+      ) : null}
       {steps.length > 0 ? (
         <CardContent>
           <ul className="grid gap-1 text-sm">
@@ -167,7 +210,12 @@ export function TestPageCard({ printer, ready }: { printer: PrinterResponse; rea
         </CardContent>
       ) : null}
       <CardFooter className="justify-end">
-        <Button onClick={() => void run()} disabled={!ready || running}>
+        <Button
+          onClick={() => {
+            if (choice) void run(choice);
+          }}
+          disabled={blocker !== null || !choice || running}
+        >
           {running ? <LoaderCircleIcon className="animate-spin" /> : <PrinterIcon />}
           {running ? 'Printing…' : 'Print test page'}
         </Button>
