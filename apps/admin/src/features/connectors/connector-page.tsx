@@ -3,7 +3,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { AgentResponse, DiscoveredPrinterResponse, PairingCodeResponse, PrinterDiscoveryResponse } from '@selfprint/api-contract';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeftIcon, BanIcon, KeyRoundIcon, LinkIcon, LoaderCircleIcon, SearchIcon, TriangleAlertIcon } from 'lucide-react';
+import { ArrowLeftIcon, BanIcon, CircleHelpIcon, ExternalLinkIcon, KeyRoundIcon, LinkIcon, LoaderCircleIcon, SearchIcon, TriangleAlertIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
@@ -436,7 +436,7 @@ function DeviceLinkCell({ agent, device }: { agent: AgentResponse; device: Disco
     );
   }
   if (!canLinkDevice(device)) {
-    return <span className="text-muted-foreground text-sm">It doesn&apos;t print PDF, so it can&apos;t take orders.</span>;
+    return <NoPdfHelp device={device} />;
   }
   return (
     <OwnerOnly>
@@ -548,6 +548,56 @@ function LinkDeviceDialog({ agent, device }: { agent: AgentResponse; device: Dis
         <DialogFooter>
           <Button disabled={!chosen || link.isPending} onClick={() => chosen && link.mutate(chosen.id)}>
             {link.isPending ? 'Linking…' : 'Link'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
+ * Pilot: a found device that says it doesn't take PDF. Explains why it can't be linked and what the shop can do,
+ * with a link to the printer's own settings page on the shop's network (it only opens from a PC in the shop).
+ */
+function NoPdfHelp({ device }: { device: DiscoveredPrinterResponse }) {
+  const settingsUrl = `http://${device.host}`;
+  return (
+    <Dialog>
+      <DialogTrigger asChild>
+        <Button variant="outline" size="sm">
+          <CircleHelpIcon />
+          Why can&apos;t I link it?
+        </Button>
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>This printer doesn&apos;t accept PDF over the network</DialogTitle>
+          <DialogDescription>
+            PrintGlider sends every job as a PDF. When the connector asked {device.makeAndModel || device.name || 'this printer'}{' '}
+            which formats it accepts, PDF wasn&apos;t on its list, so jobs sent to it would fail.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-3 text-sm">
+          <p className="font-medium">What you can do</p>
+          <ol className="grid list-decimal gap-2 pl-5">
+            <li>
+              Open the printer&apos;s settings page from a PC in the shop, and look for a PDF option under the print or network
+              (IPP) settings. Many printers ship with it turned off; some call it &ldquo;PDF emulation&rdquo;.
+            </li>
+            <li>Turn it on and save. Some printers need a restart.</li>
+            <li>Come back here and press &ldquo;Find printers&rdquo; again. If it now accepts PDF, you can link it.</li>
+          </ol>
+          <p className="text-muted-foreground">
+            If the printer has no PDF option, it can&apos;t take PrintGlider orders yet. Support for printers without PDF is
+            planned: write to us with the model.
+          </p>
+        </div>
+        <DialogFooter>
+          <Button asChild variant="outline">
+            <a href={settingsUrl} target="_blank" rel="noreferrer noopener">
+              <ExternalLinkIcon />
+              Open printer settings ({device.host})
+            </a>
           </Button>
         </DialogFooter>
       </DialogContent>
