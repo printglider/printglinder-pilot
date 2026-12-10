@@ -16,7 +16,7 @@ import { OwnerOnly } from '@/components/app/owner-only';
 import { PageHeader } from '@/components/app/page-header';
 import { AgentStatusBadge, OnlineBadge } from '@/components/app/status-badges';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Form } from '@/components/ui/form';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -42,22 +42,22 @@ export function ConnectorsPage() {
     <div className="grid gap-6">
       <PageHeader
         title="Connectors"
-        description="A connector is the Self Print program on a PC of the shop. It sends the jobs to the printers of its location."
+        description="The connector is a small program on a PC in your shop. It receives your customers' orders and sends them to your printers."
         actions={
-          <span className="flex flex-wrap gap-2">
-          <Button asChild variant="outline">
-            <a href="/downloads/printglider-edge-connector-x86_64.msi" download>
-              <DownloadIcon />
-              Download for Windows
-            </a>
-          </Button>
-          <Button asChild variant="outline">
-            <a href="/downloads/printglider-edge-connector-linux-x86_64.tar.gz" download>
-              <DownloadIcon />
-              Download for Linux
-            </a>
-          </Button>
-          <OwnerOnly>
+          <span className="flex flex-wrap justify-end gap-2">
+            <Button asChild variant="outline">
+              <a href="/downloads/printglider-edge-connector-x86_64.msi" download>
+                <DownloadIcon />
+                Download for Windows
+              </a>
+            </Button>
+            <Button asChild variant="outline">
+              <a href="/downloads/printglider-edge-connector-linux-x86_64.tar.gz" download>
+                <DownloadIcon />
+                Download for Linux
+              </a>
+            </Button>
+            <OwnerOnly>
             {(allowed) =>
               allowed ? (
                 <AddConnectorDialog onCreated={setPairing} />
@@ -68,7 +68,7 @@ export function ConnectorsPage() {
                 </Button>
               )
             }
-          </OwnerOnly>
+            </OwnerOnly>
           </span>
         }
       />
@@ -80,7 +80,10 @@ export function ConnectorsPage() {
         <Card>
           <CardContent>
             {agents.data.length === 0 ? (
-              <p className="text-muted-foreground text-sm">No connectors yet.</p>
+              <div className="grid justify-items-center gap-1 py-8 text-center">
+                <p className="text-sm font-medium">No connectors yet</p>
+                <p className="text-muted-foreground text-sm">Follow the steps above to add the first one.</p>
+              </div>
             ) : (
               <Table>
                 <TableHeader>
@@ -89,8 +92,8 @@ export function ConnectorsPage() {
                     <TableHead>Location</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Last seen</TableHead>
-                    <TableHead>Printers</TableHead>
-                    <TableHead>
+                    <TableHead className="text-right">Printers</TableHead>
+                    <TableHead className="text-right">
                       <span className="sr-only">Actions</span>
                     </TableHead>
                   </TableRow>
@@ -107,9 +110,9 @@ export function ConnectorsPage() {
                         </span>
                       </TableCell>
                       <TableCell className="text-muted-foreground">{agent.lastSeenAt ? formatDateTime(agent.lastSeenAt) : 'Never'}</TableCell>
-                      <TableCell className="tabular-nums">{agent.printers.length}</TableCell>
-                      <TableCell>
-                        <span className="flex justify-end gap-2">
+                      <TableCell className="text-right tabular-nums">{agent.printers.length}</TableCell>
+                      <TableCell className="text-right">
+                        <span className="inline-flex justify-end gap-2">
                           <FindPrintersButton agent={agent} />
                           <Button asChild variant="outline" size="sm">
                             <Link href={connectorPath(tenantId, agent.id)}>Open</Link>
@@ -141,7 +144,7 @@ function AddConnectorDialog({ onCreated }: { onCreated: (pairing: PairingCodeRes
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Add connector</DialogTitle>
-          <DialogDescription>You&apos;ll get a pairing code to type in the Self Print program on the shop&apos;s PC.</DialogDescription>
+          <DialogDescription>Give it a name and choose its location. You&apos;ll get a one-time code to type on the shop&apos;s PC.</DialogDescription>
         </DialogHeader>
         {open ? (
           <AddConnectorForm
@@ -184,14 +187,14 @@ function AddConnectorForm({ onCreated }: { onCreated: (pairing: PairingCodeRespo
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit((body) => create.mutate(body))} className="grid gap-4">
-        <TextField control={form.control} name="name" label="Name" description="e.g. Front desk PC." />
+        <TextField control={form.control} name="name" label="Name" description="A name you will recognize, e.g. Front desk PC." />
         <SelectField
           control={form.control}
           name="locationId"
           label="Location"
           options={(locations.data ?? []).map((location) => ({ value: location.id, label: location.name }))}
           placeholder="Choose a location"
-          description="It prints on the printers of this location."
+          description="It will print on the printers of this location."
         />
         <DialogFooter>
           <Button type="submit" disabled={create.isPending}>
@@ -234,19 +237,22 @@ function FindPrintersButton({ agent }: { agent: AgentResponse }) {
 /** Pilot: the five steps to get a location printing, in order, like an onboarding checklist. */
 function SetupGuide() {
   const steps = [
-    { title: 'Download', text: 'Use "Download for Windows" (or Linux) on the PC of the shop that stays on.' },
-    { title: 'Add connector', text: 'Press "Add connector", pick the location and copy the 8-letter pairing code. It lasts 15 minutes.' },
-    { title: 'Install', text: 'Open the installer on that PC and paste the code. The connector starts with Windows and reconnects by itself.' },
+    { title: 'Download', text: 'On a shop PC that stays on, press "Download for Windows" (or Linux).' },
+    { title: 'Add connector', text: 'Press "Add connector", choose the location and copy the 8-letter code. It lasts 15 minutes.' },
+    { title: 'Install', text: 'Run the installer on that PC and paste the code. It starts with the PC and reconnects by itself.' },
     { title: 'Find printers', text: 'When it shows Online, press "Find printers" and link each printer you want to use.' },
-    { title: 'Test', text: 'Open the printer in Locations & Printers and press "Print test page".' },
+    { title: 'Print a test', text: 'Open the printer in Locations & Printers and press "Print test page".' },
   ];
   return (
     <Card>
-      <CardContent className="grid gap-4">
-        <p className="text-sm font-semibold">Set up a location in 5 steps</p>
-        <ol className="grid gap-4 sm:grid-cols-5">
+      <CardHeader>
+        <CardTitle>Set up a location in 5 steps</CardTitle>
+        <CardDescription>Do them in order. Steps 1 and 3 happen on the shop's PC.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <ol className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
           {steps.map((step, i) => (
-            <li key={step.title} className="grid content-start gap-1">
+            <li key={step.title} className="bg-muted/50 grid content-start gap-2 rounded-lg border p-4">
               <span className="flex items-center gap-2 text-sm font-medium">
                 <span className="bg-primary text-primary-foreground grid size-6 place-items-center rounded-full text-xs font-semibold">{i + 1}</span>
                 {step.title}

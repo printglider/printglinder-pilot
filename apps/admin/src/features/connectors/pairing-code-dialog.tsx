@@ -26,9 +26,9 @@ export function PairingCodeDialog({ pairing, onClose }: { pairing: PairingCodeRe
     <Dialog open={pairing !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent onInteractOutside={(event) => event.preventDefault()}>
         <DialogHeader>
-          <DialogTitle>Pairing code</DialogTitle>
+          <DialogTitle>Your pairing code</DialogTitle>
           <DialogDescription>
-            Type this code in the Self Print program on the shop&apos;s PC. It works once
+            Type this code in the PrintGlider Connector on the shop&apos;s PC. It works once
             {pairing ? ` and expires at ${formatTime(pairing.expiresAt)}` : ''}.
           </DialogDescription>
         </DialogHeader>
@@ -44,7 +44,7 @@ export function PairingCodeDialog({ pairing, onClose }: { pairing: PairingCodeRe
             <DialogFooter>
               <Button variant="outline" onClick={() => void copy(pairing.pairingCode)}>
                 <CopyIcon />
-                Copy
+                Copy code
               </Button>
               <Button onClick={onClose}>Done</Button>
             </DialogFooter>

@@ -32,15 +32,15 @@ const SECTION_TEXT: Record<(typeof ATTENTION_SECTIONS)[number], { title: string;
   },
   settlementsFailed: {
     title: 'Charges or releases that failed',
-    help: 'They failed after every retry. Contact Self Print support.',
+    help: 'They failed after every retry. Contact PrintGlider support.',
   },
   documentsStuck: {
     title: 'Files stuck in review',
     help: "Uploaded files that were never checked. The customer can't pay for them.",
   },
   jobsUnacknowledged: {
-    title: 'Jobs the connector never confirmed',
-    help: "Check that the shop's PC is on and connected.",
+    title: 'Orders the printer never confirmed',
+    help: "The connector didn't confirm these. Check that the shop's PC is on and connected.",
   },
 };
 
@@ -51,7 +51,7 @@ export function AttentionPage() {
 
   return (
     <div className="grid gap-6">
-      <PageHeader title="Dashboard" description="How your shop is doing right now. This page refreshes by itself every 30 seconds." />
+      <PageHeader title="Dashboard" description="How your shop is doing right now. This page updates by itself every 30 seconds." />
       <ShopSummary tenantId={tenantId} pending={attention.data ? attentionTotal(attention.data) : null} />
       <h2 className="text-lg font-semibold tracking-tight">Needs attention</h2>
       {attention.isError && !attention.data ? <ErrorAlert error={attention.error} onRetry={() => void attention.refetch()} /> : null}
@@ -71,7 +71,7 @@ function AttentionSections({ report, tenantId }: { report: AttentionResponse; te
       <Card>
         <CardContent className="flex items-center gap-3 text-sm">
           <CircleCheckIcon className="text-success size-5" aria-hidden />
-          Nothing needs a person right now.
+          All good. Nothing needs you right now.
         </CardContent>
       </Card>
     );
@@ -97,7 +97,7 @@ function AttentionSections({ report, tenantId }: { report: AttentionResponse; te
                   <TableHead>Printer</TableHead>
                   <TableHead className="text-right">Total</TableHead>
                   <TableHead>Created</TableHead>
-                  <TableHead>
+                  <TableHead className="text-right">
                     <span className="sr-only">Open</span>
                   </TableHead>
                 </TableRow>
@@ -171,7 +171,7 @@ function ShopSummary({ tenantId, pending }: { tenantId: string; pending: number 
       good: agents.data ? paired.length > 0 && online === paired.length : null,
       href: connectorsPath(tenantId),
     },
-    { label: 'Orders needing a person', value: pending === null ? '…' : String(pending), good: pending === null ? null : pending === 0, href: null },
+    { label: 'Orders needing you', value: pending === null ? '…' : String(pending), good: pending === null ? null : pending === 0, href: null },
   ];
   return (
     <div className="grid gap-4 sm:grid-cols-3">
@@ -179,18 +179,18 @@ function ShopSummary({ tenantId, pending }: { tenantId: string; pending: number 
         const body = (
           <Card className="h-full">
             <CardContent className="grid gap-1">
-              <span className="text-muted-foreground text-sm">{t.label}</span>
+              <span className="text-muted-foreground text-sm font-medium">{t.label}</span>
               <span className="flex items-center gap-2 text-3xl font-semibold tabular-nums">
                 {t.value}
                 {t.good === null ? null : (
-                  <span className={t.good ? 'size-2.5 rounded-full bg-emerald-500' : 'size-2.5 rounded-full bg-amber-500'} aria-hidden />
+                  <span className={t.good ? 'bg-success size-2.5 rounded-full' : 'bg-warning size-2.5 rounded-full'} aria-hidden />
                 )}
               </span>
             </CardContent>
           </Card>
         );
         return t.href ? (
-          <Link key={t.label} href={t.href} className="hover:opacity-90">
+          <Link key={t.label} href={t.href} className="focus-visible:ring-ring rounded-xl transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:outline-none">
             {body}
           </Link>
         ) : (

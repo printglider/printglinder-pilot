@@ -103,8 +103,8 @@ function AppFrame({ me, shop, children }: { me: AdminMeResponse; shop: CurrentSh
     <div className="min-h-dvh md:grid md:grid-cols-[16rem_1fr]">
       <aside className="bg-sidebar text-sidebar-foreground border-sidebar-border flex flex-col border-b md:sticky md:top-0 md:h-dvh md:border-r md:border-b-0 print:hidden">
         <div className="flex items-center gap-2 px-5 pt-5 pb-3">
-          <span className="bg-sidebar-primary text-sidebar-primary-foreground grid size-8 place-items-center rounded-lg">
-            <PrinterIcon className="size-4" aria-hidden />
+          <span className="bg-sidebar-primary text-sidebar-primary-foreground grid size-8 place-items-center rounded-lg font-mono text-xs font-bold" aria-hidden>
+            PG
           </span>
           <span className="text-lg font-semibold tracking-tight">PrintGlider</span>
         </div>
@@ -119,7 +119,7 @@ function AppFrame({ me, shop, children }: { me: AdminMeResponse; shop: CurrentSh
               aria-current={isActive(item) ? 'page' : undefined}
               className={cn(
                 'hover:bg-sidebar-accent flex shrink-0 items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium opacity-85 hover:opacity-100',
-                isActive(item) && 'bg-sidebar-accent text-sidebar-accent-foreground border-sidebar-primary border-l-4 opacity-100',
+                isActive(item) && 'bg-sidebar-accent text-sidebar-accent-foreground border-sidebar-ring border-l-4 opacity-100',
               )}
             >
               <item.icon className="size-4" aria-hidden />

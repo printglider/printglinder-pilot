@@ -114,7 +114,7 @@ function DetailsCard({ agent }: { agent: AgentResponse }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Details</CardTitle>
+        <CardTitle>About this connector</CardTitle>
       </CardHeader>
       <CardContent>
         <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
@@ -122,8 +122,8 @@ function DetailsCard({ agent }: { agent: AgentResponse }) {
           <dd>{agent.location.name}</dd>
           <dt className="text-muted-foreground">Last seen</dt>
           <dd>{agent.lastSeenAt ? formatDateTime(agent.lastSeenAt) : 'Never'}</dd>
-          <dt className="text-muted-foreground">Version</dt>
-          <dd className="font-mono">{agent.agentVersion ?? '—'}</dd>
+          <dt className="text-muted-foreground">Program version</dt>
+          <dd className="font-mono text-xs">{agent.agentVersion ?? '—'}</dd>
           {agent.status === 'WAITING_FOR_PAIRING' && agent.pairingExpiresAt ? (
             <>
               <dt className="text-muted-foreground">Code expires</dt>
@@ -138,7 +138,7 @@ function DetailsCard({ agent }: { agent: AgentResponse }) {
           ) : null}
           <dt className="text-muted-foreground">Added</dt>
           <dd>{formatDateTime(agent.createdAt)}</dd>
-          <dt className="text-muted-foreground">Printers</dt>
+          <dt className="text-muted-foreground">Linked printers</dt>
           <dd>
             {agent.printers.length === 0 ? (
               'None yet'
@@ -208,11 +208,11 @@ function PairingCard({ agent }: { agent: AgentResponse }) {
         <CardTitle>Pairing</CardTitle>
         <CardDescription>
           {paired
-            ? 'Moving to another PC? Ask for a new code and type it there.'
-            : "Ask for a new code if the last one expired or you didn't keep it."}
+            ? 'Moving the connector to another PC? Get a new code and type it there.'
+            : "Get a new code if the last one expired or you didn't keep it."}
         </CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-wrap gap-2">
+      <CardContent className="flex flex-wrap justify-end gap-2">
         <PairingCodeDialog pairing={pairing} onClose={() => setPairing(null)} />
         <OwnerOnly>
           {(allowed) =>
@@ -298,8 +298,7 @@ function DiscoveryCard({ agent }: { agent: AgentResponse }) {
           Find printers
         </CardTitle>
         <CardDescription>
-          The connector looks for printers on the shop&apos;s network. Link the one each printer of {agent.location.name} prints
-          on.
+          The connector looks for printers on your shop&apos;s network. Then link each one to a printer of {agent.location.name}.
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-6">
@@ -309,19 +308,20 @@ function DiscoveryCard({ agent }: { agent: AgentResponse }) {
               const parsed = parseProbeInput(probe);
               if (parsed.ok) search.mutate(parsed.probe);
             })}
-            className="grid gap-3"
+            className="grid gap-4"
           >
             <TextField
               control={form.control}
               name="probe"
               label="Printer addresses (optional)"
-              description="If a printer doesn't show up, type its IP address, e.g. 192.168.1.80. Up to 10, separated by commas."
+              description="Leave empty to search the whole network. If a printer doesn't show up, type its address (e.g. 192.168.1.80). Up to 10, separated by commas."
               placeholder="192.168.1.80"
               autoComplete="off"
               spellCheck={false}
               disabled={blocked !== null}
             />
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap-reverse items-center justify-end gap-3">
+              {blocked ? <p className="text-muted-foreground mr-auto text-sm">{blocked}</p> : null}
               <OwnerOnly>
                 {(allowed) => (
                   <Button type="submit" disabled={!allowed || blocked !== null || searching}>
@@ -330,7 +330,6 @@ function DiscoveryCard({ agent }: { agent: AgentResponse }) {
                   </Button>
                 )}
               </OwnerOnly>
-              {blocked ? <p className="text-muted-foreground text-sm">{blocked}</p> : null}
             </div>
           </form>
         </Form>
@@ -383,8 +382,10 @@ function DiscoveryResult({ agent, discovery, canSearchAgain }: { agent: AgentRes
             <TableHeader>
               <TableRow>
                 <TableHead>Printer found</TableHead>
-                <TableHead>Reported</TableHead>
-                <TableHead className="text-right">Link</TableHead>
+                <TableHead>What it can do</TableHead>
+                <TableHead className="text-right">
+                  <span className="sr-only">Actions</span>
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -409,7 +410,7 @@ function DiscoveryResult({ agent, discovery, canSearchAgain }: { agent: AgentRes
       {discovery.unreachable.length > 0 ? (
         <Alert variant="warning">
           <TriangleAlertIcon />
-          <AlertTitle>These addresses didn&apos;t answer as a printer</AlertTitle>
+          <AlertTitle>No printer answered at these addresses</AlertTitle>
           <AlertDescription>
             <ul className="font-mono text-xs">
               {discovery.unreachable.map((address) => (
@@ -503,7 +504,7 @@ function LinkDeviceDialog({ agent, device }: { agent: AgentResponse; device: Dis
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Link this printer</DialogTitle>
-          <DialogDescription>Orders for the printer you choose will print on this device.</DialogDescription>
+          <DialogDescription>Choose which of your printers this is. Its orders will print here.</DialogDescription>
         </DialogHeader>
         <div className="bg-muted rounded-md p-3 text-sm">
           <DiscoveredDevice device={device} />
@@ -521,7 +522,7 @@ function LinkDeviceDialog({ agent, device }: { agent: AgentResponse; device: Dis
         ) : null}
         {candidates.length > 0 ? (
           <div className="grid gap-2">
-            <Label htmlFor="link-printer">Printer</Label>
+            <Label htmlFor="link-printer">Your printer</Label>
             <Select value={printerId} onValueChange={setPrinterId}>
               <SelectTrigger id="link-printer" className="w-full">
                 <SelectValue placeholder="Choose a printer" />
@@ -530,7 +531,7 @@ function LinkDeviceDialog({ agent, device }: { agent: AgentResponse; device: Dis
                 {candidates.map((printer) => (
                   <SelectItem key={printer.id} value={printer.id}>
                     {printer.name}
-                    {printer.linked ? ' (linked to another device)' : ''}
+                    {printer.linked ? ' (already linked)' : ''}
                     {printer.enabled ? '' : ' (disabled)'}
                   </SelectItem>
                 ))}
@@ -540,12 +541,15 @@ function LinkDeviceDialog({ agent, device }: { agent: AgentResponse; device: Dis
             {chosen?.linked ? (
               <Alert variant="warning">
                 <TriangleAlertIcon />
-                <AlertDescription>{chosen.name} prints on another device now. It will print on this one instead.</AlertDescription>
+                <AlertDescription>{chosen.name} is already linked to another printer. It will print on this one instead.</AlertDescription>
               </Alert>
             ) : null}
           </div>
         ) : null}
         <DialogFooter>
+          <Button variant="outline" onClick={() => setOpen(false)} disabled={link.isPending}>
+            Cancel
+          </Button>
           <Button disabled={!chosen || link.isPending} onClick={() => chosen && link.mutate(chosen.id)}>
             {link.isPending ? 'Linking…' : 'Link'}
           </Button>
@@ -571,7 +575,7 @@ function NoPdfHelp({ device }: { device: DiscoveredPrinterResponse }) {
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>This printer doesn&apos;t accept PDF over the network</DialogTitle>
+          <DialogTitle>This printer can&apos;t take PDF files yet</DialogTitle>
           <DialogDescription>
             PrintGlider sends every job as a PDF. When the connector asked {device.makeAndModel || device.name || 'this printer'}{' '}
             which formats it accepts, PDF wasn&apos;t on its list, so jobs sent to it would fail.
@@ -582,7 +586,7 @@ function NoPdfHelp({ device }: { device: DiscoveredPrinterResponse }) {
           <ol className="grid list-decimal gap-2 pl-5">
             <li>
               Open the printer&apos;s settings page from a PC in the shop, and look for a PDF option under the print or network
-              (IPP) settings. Many printers ship with it turned off; some call it &ldquo;PDF emulation&rdquo;.
+              settings. Many printers ship with it turned off; some call it &ldquo;PDF emulation&rdquo;.
             </li>
             <li>Turn it on and save. Some printers need a restart.</li>
             <li>Come back here and press &ldquo;Find printers&rdquo; again. If it now accepts PDF, you can link it.</li>
@@ -597,11 +601,14 @@ function NoPdfHelp({ device }: { device: DiscoveredPrinterResponse }) {
             <Button asChild variant="outline">
               <a href={settingsUrl} target="_blank" rel="noreferrer noopener">
                 <ExternalLinkIcon />
-                Open printer settings ({device.host})
+                Open printer settings
+                <span className="font-mono text-xs">{device.host}</span>
               </a>
             </Button>
           ) : (
-            <span className="text-muted-foreground text-sm">Printer address: {device.host}</span>
+            <span className="text-muted-foreground mr-auto text-sm">
+              Printer address: <span className="font-mono text-xs">{device.host}</span>
+            </span>
           )}
         </DialogFooter>
       </DialogContent>

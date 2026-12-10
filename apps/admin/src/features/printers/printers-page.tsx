@@ -48,9 +48,9 @@ export function PrintersPage() {
     <div className="grid gap-6">
       <PageHeader
         title="Locations & Printers"
-        description="Each location has its connector and its printers. A printer takes orders when it's linked to a device, enabled and online."
+        description="Each location has its printers and the connector that sends them orders. A printer takes orders when it's linked, turned on and online."
         actions={
-          <>
+          <span className="flex flex-wrap justify-end gap-2">
             <Button asChild variant="outline">
               <Link href={settingsPath(tenantId)}>
                 <MapPinIcon />
@@ -69,7 +69,7 @@ export function PrintersPage() {
                 )
               }
             </OwnerOnly>
-          </>
+          </span>
         }
       />
       {printers.isPending || locations.isPending ? <PageSkeleton rows={1} /> : null}
@@ -85,10 +85,10 @@ export function PrintersPage() {
                     {location.name}
                   </CardTitle>
                   <CardDescription>
-                    {list.length === 1 ? '1 printer' : `${list.length} printers`}. Install the connector on a PC of this location.
+                    {list.length === 1 ? '1 printer' : `${list.length} printers`}. Install the connector on a PC here to start printing.
                   </CardDescription>
                 </div>
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap justify-end gap-2">
                   <Button asChild variant="outline" size="sm">
                     <a href="/downloads/printglider-edge-connector-x86_64.msi" download>
                       <DownloadIcon />
@@ -98,38 +98,38 @@ export function PrintersPage() {
                   <Button asChild variant="outline" size="sm">
                     <a href="/downloads/printglider-edge-connector-linux-x86_64.tar.gz" download>
                       <DownloadIcon />
-                      Linux
+                      Connector for Linux
                     </a>
                   </Button>
                 </div>
               </CardHeader>
               <CardContent>
                 {list.length === 0 ? (
-                  <p className="text-muted-foreground text-sm">No printers in this location yet.</p>
+                  <p className="text-muted-foreground py-4 text-center text-sm">No printers here yet. Press &ldquo;Add printer&rdquo; to add one.</p>
                 ) : (
                   <ul className="divide-y">
                     {list.map((printer) => {
                       const reason = notTakingOrdersReason(printer);
                       return (
-                        <li key={printer.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                          <div className="flex items-center gap-3">
+                        <li key={printer.id} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                          <div className="flex min-w-0 items-center gap-3">
                             <span className="bg-primary/10 text-primary grid size-10 place-items-center rounded-lg">
                               <PrinterIcon className="size-5" aria-hidden />
                             </span>
-                            <div className="grid">
-                              <span className="font-medium">{printer.name}</span>
+                            <div className="grid min-w-0">
+                              <span className="truncate font-medium">{printer.name}</span>
                               <span className="text-muted-foreground text-xs">
                                 {VENDOR_LABEL[printer.vendor]}
                                 {printer.model ? ` ${printer.model}` : ''}
-                                {printer.ippUri ? '' : ' · not linked to a device'}
+                                {printer.ippUri ? '' : ' · not linked yet'}
                               </span>
                             </div>
                           </div>
-                          <div className="flex flex-wrap items-center gap-2">
+                          <div className="flex flex-wrap items-center justify-end gap-2">
                             <PrinterStatusBadge status={printer.status} />
                             {reason ? <Badge variant="secondary">{reason}</Badge> : <Badge variant="success">Taking orders</Badge>}
                             <Button asChild variant="outline" size="sm">
-                              <Link href={printerPath(tenantId, printer.id)}>Edit</Link>
+                              <Link href={printerPath(tenantId, printer.id)}>Settings</Link>
                             </Button>
                           </div>
                         </li>
@@ -159,7 +159,7 @@ function AddPrinterDialog() {
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Add printer</DialogTitle>
-          <DialogDescription>Add it first, then link it to a device found by a connector of its location.</DialogDescription>
+          <DialogDescription>Name it and choose its location. Next you&apos;ll link it, set prices and print its QR sticker.</DialogDescription>
         </DialogHeader>
         {open ? <AddPrinterForm /> : null}
       </DialogContent>
@@ -197,7 +197,7 @@ function AddPrinterForm() {
     mutationFn: (body: PrinterCreateBody) => api('createPrinter', { params: { tenantId }, body }),
     onSuccess: async (printer) => {
       await refresh();
-      toast.success('Printer added. Now link it to a device.');
+      toast.success('Printer added. Now link it and set its prices.');
       router.push(printerPath(tenantId, printer.id));
     },
     onError: (error) => toast.error(errorText(error, savePrinterError)),
@@ -208,7 +208,7 @@ function AddPrinterForm() {
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit((body) => create.mutate(body))} className="grid gap-4">
-        <TextField control={form.control} name="name" label="Name" description="What the customer sees, e.g. Front desk." />
+        <TextField control={form.control} name="name" label="Name" description="What customers see, e.g. Front desk." />
         <div className="grid gap-4 sm:grid-cols-2">
           <SelectField control={form.control} name="vendor" label="Brand" options={VENDOR_OPTIONS} />
           <TextField control={form.control} name="model" label="Model" nullable placeholder="Optional" />

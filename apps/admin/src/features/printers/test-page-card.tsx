@@ -4,7 +4,7 @@ import type { CreateOrderResponse, DocumentUploadResponse, OrderResponse, Printe
 import { CheckCircle2Icon, LoaderCircleIcon, PrinterIcon, XCircleIcon } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { useApi } from '@/lib/api/api-provider';
 import { API_URL } from '@/lib/config';
 import { useShop } from '../shops/shop-context';
@@ -118,7 +118,7 @@ export function TestPageCard({ printer, ready }: { printer: PrinterResponse; rea
       }
       if (view.status !== 'READY') throw new Error(`file not accepted (${view.status})`);
 
-      push('Sending it to the connector…');
+      push('Sending it to the printer…');
       await call('PUT', `/orders/${order.orderId}/options`, token, { paperSize: 'LETTER', colorMode: 'BW', duplex: false, copies: 1 });
       await call('POST', `/orders/${order.orderId}/payment`, token, { sourceToken: 'fake-ok' }, { 'idempotency-key': crypto.randomUUID() });
 
@@ -130,7 +130,7 @@ export function TestPageCard({ printer, ready }: { printer: PrinterResponse; rea
       }
       if (view.status === 'COMPLETED') push(`Printed. Test code ${order.shortCode}.`, 'ok');
       else if (FINAL.includes(view.status)) push(`The printer did not finish it: ${view.status}. Test code ${order.shortCode}.`, 'error');
-      else push(`No answer from the connector after 3 minutes. Is it online? Test code ${order.shortCode}.`, 'error');
+      else push(`No answer from the connector after 3 minutes. Is the shop's PC on? Test code ${order.shortCode}.`, 'error');
     } catch (e) {
       push(`Failed: ${e instanceof Error ? e.message : String(e)}`, 'error');
     } finally {
@@ -144,32 +144,34 @@ export function TestPageCard({ printer, ready }: { printer: PrinterResponse; rea
         <CardTitle>Test page</CardTitle>
         <CardDescription>
           {ready
-            ? 'Prints one page through the real flow: panel, cloud, connector and printer. No charge.'
-            : 'Available when the printer is linked to an online connector and takes orders.'}
+            ? 'Prints one page the same way a customer order does. No charge.'
+            : 'Available once the printer is linked, online and taking orders.'}
         </CardDescription>
       </CardHeader>
-      <CardContent className="grid gap-4">
-        <Button className="w-fit" onClick={() => void run()} disabled={!ready || running}>
-          {running ? <LoaderCircleIcon className="animate-spin" /> : <PrinterIcon />}
-          {running ? 'Printing…' : 'Print test page'}
-        </Button>
-        {steps.length > 0 ? (
+      {steps.length > 0 ? (
+        <CardContent>
           <ul className="grid gap-1 text-sm">
             {steps.map((s, i) => (
               <li key={i} className="flex items-center gap-2">
                 {s.state === 'busy' ? (
-                  <LoaderCircleIcon className="size-4 animate-spin" />
+                  <LoaderCircleIcon className="text-muted-foreground size-4 shrink-0 animate-spin" />
                 ) : s.state === 'ok' ? (
-                  <CheckCircle2Icon className="size-4 text-green-600" />
+                  <CheckCircle2Icon className="text-success size-4 shrink-0" />
                 ) : (
-                  <XCircleIcon className="size-4 text-red-600" />
+                  <XCircleIcon className="text-destructive size-4 shrink-0" />
                 )}
                 {s.text}
               </li>
             ))}
           </ul>
-        ) : null}
-      </CardContent>
+        </CardContent>
+      ) : null}
+      <CardFooter className="justify-end">
+        <Button onClick={() => void run()} disabled={!ready || running}>
+          {running ? <LoaderCircleIcon className="animate-spin" /> : <PrinterIcon />}
+          {running ? 'Printing…' : 'Print test page'}
+        </Button>
+      </CardFooter>
     </Card>
   );
 }

@@ -64,7 +64,7 @@ export function OrderPage({ orderId }: { orderId: string }) {
         }
       />
       <Decision order={data} />
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid items-stretch gap-6 md:grid-cols-2">
         <Summary order={data} />
         <Payment order={data} />
       </div>
@@ -76,7 +76,7 @@ export function OrderPage({ orderId }: { orderId: string }) {
 
 function Summary({ order }: { order: AdminOrderResponse }) {
   return (
-    <Card>
+    <Card className="h-full">
       <CardHeader>
         <CardTitle>Summary</CardTitle>
       </CardHeader>
@@ -84,7 +84,7 @@ function Summary({ order }: { order: AdminOrderResponse }) {
         <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
           <dt className="text-muted-foreground">Total</dt>
           <dd className="tabular-nums">{order.totalCents === null ? '—' : formatCents(order.totalCents)}</dd>
-          <dt className="text-muted-foreground">Impressions</dt>
+          <dt className="text-muted-foreground">Printed sides</dt>
           <dd className="tabular-nums">{order.impressions ?? '—'}</dd>
           <dt className="text-muted-foreground">Printer</dt>
           <dd>{order.printer.name}</dd>
@@ -99,14 +99,14 @@ function Summary({ order }: { order: AdminOrderResponse }) {
 function Payment({ order }: { order: AdminOrderResponse }) {
   const payment = order.payment;
   return (
-    <Card>
+    <Card className="h-full">
       <CardHeader>
         <CardTitle>Payment</CardTitle>
       </CardHeader>
       <CardContent>
         {payment ? (
           <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
-            <dt className="text-muted-foreground">Card</dt>
+            <dt className="text-muted-foreground">Status</dt>
             <dd>
               <PaymentStatusBadge status={payment.status} />
             </dd>
@@ -119,7 +119,7 @@ function Payment({ order }: { order: AdminOrderResponse }) {
             ) : null}
           </dl>
         ) : (
-          <p className="text-muted-foreground text-sm">No payment.</p>
+          <p className="text-muted-foreground text-sm">The customer hasn&apos;t paid for this order.</p>
         )}
       </CardContent>
     </Card>
@@ -192,7 +192,7 @@ function Decision({ order }: { order: AdminOrderResponse }) {
   return (
     <Card className="border-destructive/40">
       <CardHeader>
-        <CardTitle>Decide</CardTitle>
+        <CardTitle>What should happen with this order?</CardTitle>
         <CardDescription>
           {held ? `${amount} is on hold on the customer's card until you decide.` : 'No money is on hold for this order.'}
           {order.status === 'PARTIAL'
@@ -200,8 +200,8 @@ function Decision({ order }: { order: AdminOrderResponse }) {
             : null}
         </CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-wrap gap-2">
-        {actions.map((action) => {
+      <CardContent className="flex flex-wrap justify-end gap-2">
+        {[...actions].sort((a, b) => Number(a === 'CAPTURE') - Number(b === 'CAPTURE')).map((action) => {
           const text = ACTION_TEXT[action];
           const label = held ? text.label : (text.labelNotHeld ?? text.label);
           return (
@@ -230,19 +230,20 @@ function Jobs({ order }: { order: AdminOrderResponse }) {
     <Card>
       <CardHeader>
         <CardTitle>Print attempts</CardTitle>
+        <CardDescription>Each time the order was sent to the printer.</CardDescription>
       </CardHeader>
       <CardContent>
         {order.jobs.length === 0 ? (
-          <p className="text-muted-foreground text-sm">No print attempts.</p>
+          <p className="text-muted-foreground text-sm">It hasn&apos;t been sent to the printer yet.</p>
         ) : (
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>Attempt</TableHead>
                 <TableHead>State</TableHead>
-                <TableHead>Impressions</TableHead>
-                <TableHead>Error</TableHead>
-                <TableHead>Sent</TableHead>
+                <TableHead className="text-right">Printed sides</TableHead>
+                <TableHead>Problem</TableHead>
+                <TableHead className="text-right">Sent</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -254,11 +255,11 @@ function Jobs({ order }: { order: AdminOrderResponse }) {
                       {JOB_STATE_LABEL[job.state]}
                     </Badge>
                   </TableCell>
-                  <TableCell className="tabular-nums">
+                  <TableCell className="text-right tabular-nums">
                     {job.impressionsCompleted ?? '?'} of {job.expectedImpressions}
                   </TableCell>
-                  <TableCell className="font-mono text-xs">{job.errorCode ?? '—'}</TableCell>
-                  <TableCell className="text-muted-foreground">{formatDateTime(job.dispatchedAt)}</TableCell>
+                  <TableCell className="text-muted-foreground font-mono text-xs">{job.errorCode ?? '—'}</TableCell>
+                  <TableCell className="text-muted-foreground text-right">{formatDateTime(job.dispatchedAt)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -276,6 +277,7 @@ function History({ order }: { order: AdminOrderResponse }) {
     <Card>
       <CardHeader>
         <CardTitle>History</CardTitle>
+        <CardDescription>Every change to this order and who made it.</CardDescription>
       </CardHeader>
       <CardContent>
         <Table>
@@ -284,7 +286,7 @@ function History({ order }: { order: AdminOrderResponse }) {
               <TableHead>When</TableHead>
               <TableHead>Change</TableHead>
               <TableHead>By</TableHead>
-              <TableHead>Reason</TableHead>
+              <TableHead>Details</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -296,7 +298,7 @@ function History({ order }: { order: AdminOrderResponse }) {
                   {ORDER_STATUS_LABEL[event.to]}
                 </TableCell>
                 <TableCell>{actorLabel(event.actor, myId)}</TableCell>
-                <TableCell className="font-mono text-xs">{event.reason ?? '—'}</TableCell>
+                <TableCell className="text-muted-foreground font-mono text-xs">{event.reason ?? '—'}</TableCell>
               </TableRow>
             ))}
           </TableBody>

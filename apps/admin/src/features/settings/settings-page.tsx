@@ -3,7 +3,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { LocationCreateBody, LocationPatchBody, ShopPatchBody, type LocationResponse, type ShopResponse } from '@selfprint/api-contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { PencilIcon, PlusIcon } from 'lucide-react';
+import { PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
@@ -17,7 +17,11 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Form } from '@/components/ui/form';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { useApi } from '@/lib/api/api-provider';
+import { useAdminSession } from '@/lib/auth';
+import { API_URL } from '@/lib/config';
 import { isApiRequestError } from '@/lib/api/client';
 import { errorText } from '@/lib/api/error-messages';
 import { queryKeys } from '@/lib/api/query-keys';
@@ -166,15 +170,18 @@ function LocationRow({ location }: { location: LocationResponse }) {
       <OwnerOnly>
         {(allowed) =>
           allowed ? (
-            <LocationDialog
-              location={location}
-              trigger={
-                <Button variant="outline" size="sm">
-                  <PencilIcon />
-                  Edit
-                </Button>
-              }
-            />
+            <span className="flex gap-2">
+              <LocationDialog
+                location={location}
+                trigger={
+                  <Button variant="outline" size="sm">
+                    <PencilIcon />
+                    Edit
+                  </Button>
+                }
+              />
+              <DeleteLocationDialog location={location} />
+            </span>
           ) : (
             <Button variant="outline" size="sm" disabled>
               <PencilIcon />
@@ -184,6 +191,96 @@ function LocationRow({ location }: { location: LocationResponse }) {
         }
       </OwnerOnly>
     </div>
+  );
+}
+
+/**
+ * Pilot: delete a location, after typing its exact name. The core has no delete endpoint yet (asked to the tech
+ * lead): the call is DELETE /admin/tenants/:tenantId/locations/:locationId, and until it exists the dialog says so.
+ */
+function DeleteLocationDialog({ location }: { location: LocationResponse }) {
+  const { tenantId } = useShop();
+  const { getToken } = useAdminSession();
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState('');
+  const matches = typed.trim() === location.name;
+
+  const remove = useMutation({
+    mutationFn: async () => {
+      const token = await getToken();
+      const res = await fetch(`${API_URL}/admin/tenants/${encodeURIComponent(tenantId)}/locations/${encodeURIComponent(location.id)}`, {
+        method: 'DELETE',
+        headers: token ? { authorization: `Bearer ${token}` } : {},
+      });
+      if (res.status === 404 || res.status === 405) throw new Error('not-available');
+      if (!res.ok) {
+        let code = '';
+        try {
+          code = ((await res.json()) as { code?: string }).code ?? '';
+        } catch {
+          // not JSON
+        }
+        throw new Error(code || `HTTP ${res.status}`);
+      }
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.locations(tenantId) });
+      setOpen(false);
+      toast.success(`${location.name} was deleted.`);
+    },
+    onError: (error) =>
+      toast.error(
+        error instanceof Error && error.message === 'not-available'
+          ? "Deleting locations isn't available yet. It's coming soon."
+          : "This location couldn't be deleted. Move or remove its printers and connectors first, then try again.",
+      ),
+  });
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setTyped('');
+      }}
+    >
+      <DialogTrigger asChild>
+        <Button variant="outline" size="sm" className="text-destructive hover:text-destructive">
+          <Trash2Icon />
+          Delete
+        </Button>
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Delete {location.name}?</DialogTitle>
+          <DialogDescription>
+            This removes the location from your shop. Its printers and connectors stop working there. This can&apos;t be
+            undone.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-2">
+          <Label htmlFor={`confirm-${location.id}`}>
+            To confirm, type <span className="font-semibold">{location.name}</span>
+          </Label>
+          <Input
+            id={`confirm-${location.id}`}
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+            autoComplete="off"
+            placeholder={location.name}
+          />
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setOpen(false)}>
+            Cancel
+          </Button>
+          <Button variant="destructive" disabled={!matches || remove.isPending} onClick={() => remove.mutate()}>
+            {remove.isPending ? 'Deleting…' : 'Delete location'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

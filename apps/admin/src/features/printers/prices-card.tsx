@@ -55,8 +55,7 @@ export function PricesCard({ printer }: { printer: PrinterResponse }) {
       <CardHeader>
         <CardTitle>Prices</CardTitle>
         <CardDescription>
-          Price per printed side, in dollars. A paper size and color that isn&apos;t offered can&apos;t be ordered. Orders
-          already priced keep their price.
+          Price per printed side, in dollars. Untick what you don&apos;t offer. Orders already paid keep their price.
         </CardDescription>
       </CardHeader>
       <Form {...form}>
@@ -68,7 +67,7 @@ export function PricesCard({ printer }: { printer: PrinterResponse }) {
                   <TableHead className="w-24">Offered</TableHead>
                   <TableHead>Paper</TableHead>
                   <TableHead>Color</TableHead>
-                  <TableHead className="w-40">Per side ($)</TableHead>
+                  <TableHead className="w-40 text-right">Per side ($)</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -102,6 +101,7 @@ export function PricesCard({ printer }: { printer: PrinterResponse }) {
                                 <Input
                                   {...field}
                                   inputMode="decimal"
+                                  className="text-right tabular-nums"
                                   placeholder="0.15"
                                   disabled={disabled || !row.offered}
                                   aria-label={`Price per side, ${label}`}
@@ -125,10 +125,10 @@ export function PricesCard({ printer }: { printer: PrinterResponse }) {
                 <FormItem className="max-w-xs">
                   <FormLabel>Minimum order ($)</FormLabel>
                   <FormControl>
-                    <Input {...field} inputMode="decimal" disabled={disabled} />
+                    <Input {...field} inputMode="decimal" className="tabular-nums" disabled={disabled} />
                   </FormControl>
                   <p className="text-muted-foreground text-sm">
-                    Smaller orders are rounded up to this amount. {PRICE_BOUNDS.minimumOrder.text}
+                    Orders below this amount are charged this amount. {PRICE_BOUNDS.minimumOrder.text}
                   </p>
                   <FormMessage />
                 </FormItem>

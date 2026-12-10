@@ -49,7 +49,7 @@ export function QrCard({ printer }: { printer: PrinterResponse }) {
     <Card>
       <CardHeader>
         <CardTitle>QR sticker</CardTitle>
-        <CardDescription>Customers scan it to print on this printer.</CardDescription>
+        <CardDescription>Customers scan it with their phone camera to print here. Print it once and stick it where they can see it.</CardDescription>
       </CardHeader>
       <CardContent className="grid justify-items-center gap-3">
         {qr.isError ? <ErrorAlert error={qr.error} describe={printerPathError} onRetry={() => void qr.refetch()} /> : null}
@@ -57,10 +57,6 @@ export function QrCard({ printer }: { printer: PrinterResponse }) {
         {qr.data ? <Sticker qr={qr.data} printerName={printer.name} /> : null}
       </CardContent>
       <CardFooter className="flex flex-wrap justify-end gap-2">
-        <Button variant="outline" onClick={() => window.print()} disabled={!qr.data}>
-          <PrinterIcon />
-          Print sticker
-        </Button>
         <OwnerOnly>
           {(allowed) =>
             allowed ? (
@@ -68,7 +64,7 @@ export function QrCard({ printer }: { printer: PrinterResponse }) {
                 trigger={
                   <Button variant="outline" disabled={!qr.data}>
                     <RefreshCwIcon />
-                    New QR
+                    Replace QR
                   </Button>
                 }
                 title="Replace the QR of this printer?"
@@ -80,11 +76,15 @@ export function QrCard({ printer }: { printer: PrinterResponse }) {
             ) : (
               <Button variant="outline" disabled>
                 <RefreshCwIcon />
-                New QR
+                Replace QR
               </Button>
             )
           }
         </OwnerOnly>
+        <Button onClick={() => window.print()} disabled={!qr.data}>
+          <PrinterIcon />
+          Print sticker
+        </Button>
       </CardFooter>
     </Card>
   );
@@ -116,7 +116,7 @@ function Sticker({ qr, printerName }: { qr: PrinterQrResponse; printerName: stri
       )}
       <figcaption className="grid gap-0.5">
         <span className="font-medium">{printerName}</span>
-        <span className="text-muted-foreground text-xs">Self Print · QR version {qr.qrVersion}</span>
+        <span className="text-muted-foreground text-xs">PrintGlider · version {qr.qrVersion}</span>
       </figcaption>
     </figure>
   );

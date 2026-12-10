@@ -74,19 +74,19 @@ export function PrinterPage({ printerId }: { printerId: string }) {
         }
         description={statusReasonsText(data.statusReasons)}
       />
-      <StepSection step={1} title="Printer settings" description="Name, brand and limits: how customers and your staff identify it.">
+      <StepSection step={1} title="Printer settings" description="Its name, brand, location and limits.">
         <GeneralCard printer={data} />
       </StepSection>
-      <StepSection step={2} title="Connection" description="The device on your network this printer sends jobs to, through the location's connector.">
+      <StepSection step={2} title="Link to the real printer" description="Which printer on your shop's network gets this printer's orders.">
         <DeviceCard printer={data} />
       </StepSection>
-      <StepSection step={3} title="Print and copy prices" description="What a page costs, by paper size and color.">
+      <StepSection step={3} title="Prices" description="What customers pay per page, by paper size and color.">
         <PricesCard printer={data} />
       </StepSection>
-      <StepSection step={4} title="QR sticker" description="Print it and stick it on the printer. Customers scan it to print.">
+      <StepSection step={4} title="QR sticker" description="Print it and stick it on the printer. Customers scan it with their phone to print.">
         <QrCard printer={data} />
       </StepSection>
-      <StepSection step={5} title="Test the whole flow" description="Send one page from here to the printer to check everything works.">
+      <StepSection step={5} title="Print a test page" description="Send one page to the printer to check that everything works.">
         <TestPageCard printer={data} ready={!reason && data.status !== 'OFFLINE' && data.status !== 'ERROR'} />
       </StepSection>
     </div>
@@ -137,11 +137,12 @@ function GeneralCard({ printer }: { printer: PrinterResponse }) {
     <Card>
       <CardHeader>
         <CardTitle>General</CardTitle>
+        <CardDescription>How customers and your staff recognize this printer.</CardDescription>
       </CardHeader>
       <Form {...form}>
         <form onSubmit={form.handleSubmit((values) => save.mutate(pickDirty(values, form.formState.dirtyFields)))} className="grid gap-6">
           <CardContent className="grid gap-4">
-            <TextField control={form.control} name="name" label="Name" description="What the customer sees." disabled={disabled} />
+            <TextField control={form.control} name="name" label="Name" description="What customers see." disabled={disabled} />
             <div className="grid gap-4 sm:grid-cols-2">
               <SelectField control={form.control} name="vendor" label="Brand" options={VENDOR_OPTIONS} disabled={disabled} />
               <TextField control={form.control} name="model" label="Model" nullable disabled={disabled} />
@@ -219,27 +220,21 @@ function DeviceCard({ printer }: { printer: PrinterResponse }) {
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <LinkIcon className="size-4" aria-hidden />
-          Device
+          Linked printer
         </CardTitle>
         <CardDescription>
           {printer.linked
-            ? 'Orders for this printer print on this device, through its connector.'
-            : "This printer isn't linked to a device, so it doesn't take orders. To link it, search for printers from a connector of the same location."}
+            ? 'Orders for this printer go to the printer below, through the connector.'
+            : "Not linked yet, so it doesn't take orders. Press \"Find printers\" to search your shop's network and link it."}
         </CardDescription>
       </CardHeader>
-      <CardContent className="grid gap-3 text-sm">
+      <CardContent className="grid gap-4 text-sm">
         {printer.ippUri ? (
-          <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1">
-            <dt className="text-muted-foreground">Address</dt>
-            <dd className="font-mono break-all">{printer.ippUri}</dd>
-            {printer.deviceUuid ? (
-              <>
-                <dt className="text-muted-foreground">Device id</dt>
-                <dd className="font-mono break-all">{printer.deviceUuid}</dd>
-              </>
-            ) : null}
+          <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2">
             <dt className="text-muted-foreground">Connector</dt>
             <dd>{printer.agent?.name ?? 'No connector'}</dd>
+            <dt className="text-muted-foreground">Network address</dt>
+            <dd className="text-muted-foreground font-mono text-xs break-all">{printer.ippUri}</dd>
             {printer.statusChangedAt ? (
               <>
                 <dt className="text-muted-foreground">Status since</dt>
@@ -248,7 +243,7 @@ function DeviceCard({ printer }: { printer: PrinterResponse }) {
             ) : null}
           </dl>
         ) : null}
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap justify-end gap-2">
           <Button asChild variant={printer.linked ? 'outline' : 'default'} size="sm">
             <Link href={searchHref}>
               <SearchIcon />
