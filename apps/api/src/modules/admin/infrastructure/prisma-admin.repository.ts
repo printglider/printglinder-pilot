@@ -49,6 +49,7 @@ export class PrismaAdminRepository implements AdminRepository {
           totalCents: true,
           impressions: true,
           createdAt: true,
+          isTest: true,
           printer: { select: { id: true, name: true } },
           payments: {
             orderBy: { createdAt: 'desc' },
@@ -73,6 +74,7 @@ export class PrismaAdminRepository implements AdminRepository {
         impressions: o.impressions,
         printer: o.printer,
         createdAt: o.createdAt,
+        isTest: o.isTest,
         payment: p ? { status: p.status, amountCents: p.amountCents, authorizedAt: p.authorizedAt, settling } : null,
         jobs: o.jobs,
         history: o.events.map((e) => ({ from: e.fromStatus, to: e.toStatus, actor: e.actor, reason: e.reason, at: e.createdAt })),

@@ -181,6 +181,8 @@ La migración `20261210000000_sweeps` añade el índice `payments(status, create
 
 La migración `20261211000000_printer_discovery` hace opcional `printers.ipp_uri`, añade `printers.device_uuid` con el índice único `(tenant_id, device_uuid)` (D-131, en `admin.md`) y guarda en `edge_agents` la última búsqueda de impresoras de cada conector (D-133, en `gateway-conector.md`). No hay tablas nuevas, así que RLS no cambia.
 
+La migración `20261212000000_test_page` añade `orders.is_test`, falso por defecto: la página de prueba del admin es un pedido sin cliente ni pago, y nunca una venta (D-149, en `admin.md`). Es una columna de una tabla que ya tiene RLS y permisos, así que no cambian.
+
 ## Pendientes
 
 | Tema | Quién decide | Dónde impacta |

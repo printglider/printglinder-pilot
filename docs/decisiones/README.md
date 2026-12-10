@@ -18,7 +18,7 @@ Cada decisión estructural o funcional del código queda aquí. Sirve para dos c
 | [api.md](api.md) | App NestJS: estructura, roles de base de datos, checkout, tests e2e, cómo arrancar en local |
 | [gateway-conector.md](gateway-conector.md) | Módulo `agents` de la API: emparejamiento, WebSocket del conector, envío de trabajos y sus resultados |
 | [pagos.md](pagos.md) | Módulo `payments` de la API: proveedor de pago, autorizar = imprimir, captura y anulación por la outbox, webhooks |
-| [admin.md](admin.md) | Módulo `admin` de la API: login (Clerk, falso en local), acceso por tienda y roles, resolver pedidos que necesitan a una persona, tienda, ubicaciones, impresoras, precios, QR y conectores; búsqueda y vinculación de impresoras (bloque 8) |
+| [admin.md](admin.md) | Módulo `admin` de la API: login (Clerk, falso en local), acceso por tienda y roles, resolver pedidos que necesitan a una persona, tienda, ubicaciones, impresoras, precios, QR y conectores; búsqueda y vinculación de impresoras (bloque 8); página de prueba (D-149) |
 | [barridos.md](barridos.md) | Bloque 5: barridos periódicos (pedidos abandonados, pagos `PENDING`, informe de atención, limpieza) y `PeriodicTask` |
 | [api-contract.md](api-contract.md) | Bloque 7: paquete `@selfprint/api-contract` (contrato HTTP en Zod de checkout y admin), errores con `code`, comprobación en los e2e, `openapi.json`; seguimiento del pedido y `accessToken` en el checkout |
 | [admin-web.md](admin-web.md) | Bloque 9: web del admin (`apps/admin`). Stack, cliente de la API y errores por `code`, login intercambiable, rutas, solo inglés, atención y pedidos, permisos en pantalla, precios, QR, conectores y la pantalla de buscar y vincular impresoras |

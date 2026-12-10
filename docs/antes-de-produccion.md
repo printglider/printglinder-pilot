@@ -21,6 +21,7 @@ Al desplegar, revisar esta lista junto con los Pendientes de cada archivo de `do
 | Roles de base de datos: `selfprint_app` (con RLS) y `selfprint_system` (BYPASSRLS), con su propia URL cada uno | D-090 |
 | ALB con WebSocket y *idle timeout* mayor que el heartbeat | `gateway-conector.md` |
 | Rol IAM del worker (leer `quarantine`, escribir `clean`) y sin salida a internet | `doc-worker.md` |
+| Rol IAM de la API: escribir en `clean` solo en `tenants/*/orders/*/document.pdf`, para la página de prueba | D-149 |
 | Alarma de CloudWatch sobre el `warn` "needs a person" del informe horario | D-108 |
 | Buckets S3 con lifecycle y CORS del dominio real | D-074 |
 

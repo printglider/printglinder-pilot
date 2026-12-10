@@ -291,6 +291,8 @@ model Order {
   /// SHA-256 of the secret in the customer's order link (no customer accounts).
   accessTokenHash String      @unique @map("access_token_hash")
   customerEmail   String?     @map("customer_email")
+  /// A test page the shop printed from the admin (D-149): no customer, no quote and no payment. Never a sale.
+  isTest          Boolean     @default(false) @map("is_test")
 
   // print options (null until the customer chooses)
   paperSize       PaperSize?  @map("paper_size")

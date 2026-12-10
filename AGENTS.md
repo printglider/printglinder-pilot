@@ -189,6 +189,7 @@ Para el admin (`docs/decisiones/admin.md`), con `Authorization: Bearer fake-admi
 | `PUT …/printers/:id/prices` (O) | `{ minimumOrderCents, prices: [{ paperSize, colorMode, perImpressionCents }] }`, la lista entera. Límites en `SHOP_SETTING_BOUNDS` de `@selfprint/domain` (D-120) |
 | `GET …/printers/:id/qr` | `{ printerId, qrVersion, token, url }`: el admin dibuja el QR con `url` (D-119) |
 | `POST …/printers/:id/qr/reissue` (O) | QR nuevo; las pegatinas anteriores dan `QR_REVOKED` (D-119) |
+| `POST …/printers/:id/test-page` | `{ paperSize, colorMode }` → 202 `{ orderId, shortCode }`: página de prueba gratis por el conector; pide lo mismo que un pedido (D-149) |
 | `GET …/agents` | Conectores, su `status` (`WAITING_FOR_PAIRING`, `PAIRING_EXPIRED`, `PAIRED`, `REVOKED`) y `online` (D-132) |
 | `POST …/agents` (O) | `{ locationId, name }` → `{ agentId, pairingCode, expiresAt }`. El código se muestra **una vez** (D-118) |
 | `POST …/agents/:id/pairing-code` (O) | Código nuevo (cambio de PC): la instalación actual deja de valer al instante (D-118) |

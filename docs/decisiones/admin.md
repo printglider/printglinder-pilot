@@ -6,6 +6,8 @@ Bloque 6: lo que usa el panel de la tienda. Los dos bloques están hechos:
 
 Bloque 8: buscar impresoras a través de un conector y vincularlas a las impresoras de la tienda (D-131 a D-134; el protocolo en `edge-protocol.md`, D-129 y D-130, y la entrega en `gateway-conector.md`, D-133).
 
+Página de prueba: una página gratis por el conector de una impresora, pedida desde el admin (D-149; la pantalla en `admin-web.md`, D-150).
+
 ```
 apps/api/src/modules/admin/
 ├── application/
@@ -17,11 +19,17 @@ apps/api/src/modules/admin/
 │   ├── manage-printers.use-case.ts      crear, cambiar y vincular impresoras, y avisar al gateway (D-117, D-134)
 │   ├── manage-agents.use-case.ts        alta, código nuevo y revocación de conectores (D-118); si están conectados (D-132)
 │   ├── discover-printers.use-case.ts    pedir una búsqueda de impresoras y enseñar la última (D-132)
-│   └── printer-qr.use-case.ts           URL del QR y reemisión (D-119)
+│   ├── printer-qr.use-case.ts           URL del QR y reemisión (D-119)
+│   ├── print-test-page.use-case.ts      página de prueba gratis por el conector (D-149)
+│   ├── test-page-rules.ts               regla pura: lo que necesita la página de prueba (D-149)
+│   ├── test-page-pdf.ts                 el PDF de una página, generado en la API (D-149)
+│   └── test-page.port.ts                guardar el PDF y escribir el pedido de prueba (D-149)
 ├── infrastructure/
 │   ├── fake-admin-identity.ts           login falso para desarrollo y tests
 │   ├── prisma-admin.repository.ts
-│   └── prisma-shop-setup.repository.ts
+│   ├── prisma-shop-setup.repository.ts
+│   ├── prisma-test-page.repository.ts   pedido de prueba, documento, trabajo e historial en una transacción (D-149)
+│   └── s3-test-page-storage.ts          el PDF de la prueba en el bucket `clean` (D-149)
 └── http/
     ├── admin-auth.guard.ts              token → usuario → miembro de la tienda (D-112) → rol (@RequireRole, D-115)
     ├── admin-setup.schemas.ts           adaptador: los cuerpos de 6b vienen de @selfprint/api-contract (D-121); aquí solo se quitan los campos undefined de los PATCH
@@ -47,6 +55,7 @@ Todas las rutas llevan `Authorization: Bearer <token del login>`. En local, `fak
 | `PUT …/printers/:id/prices` | `OWNER` | `{ minimumOrderCents, prices: [{ paperSize, colorMode, perImpressionCents }] }`: sustituye la lista entera (D-120) |
 | `GET …/printers/:id/qr` | Miembro | `{ printerId, qrVersion, token, url }` para imprimir la pegatina (D-119) |
 | `POST …/printers/:id/qr/reissue` | `OWNER` | QR nuevo: las pegatinas anteriores dejan de valer (D-119) |
+| `POST …/printers/:id/test-page` | Miembro | `{ paperSize, colorMode }` → 202 `{ orderId, shortCode }`: una página de prueba gratis por el conector. 409 `PRINTER_NOT_ACCEPTING_ORDERS`, 422 `PRICE_NOT_CONFIGURED` (D-149) |
 | `GET …/agents` | Miembro | Conectores, con su estado (`WAITING_FOR_PAIRING`, `PAIRING_EXPIRED`, `PAIRED`, `REVOKED`) y `online` (D-132) |
 | `POST …/agents` | `OWNER` | `{ locationId, name }` → 201 `{ agentId, pairingCode, expiresAt }`. El código se muestra **una vez** (D-118) |
 | `POST …/agents/:id/pairing-code` | `OWNER` | Código nuevo para el mismo conector: la clave instalada deja de valer al instante (D-118) |
@@ -290,6 +299,37 @@ Errores del bloque 8: 409 `DEVICE_ALREADY_LINKED` (D-134) · 409 `AGENT_OFFLINE`
   - para dejar desvincular con trabajos abiertos, esos trabajos tendrían que pasar a `UNKNOWN`, como al revocar (D-118).
   - Tests: `setup-rules.test.ts` y "linking a printer to a device" en `test/printer-discovery.e2e.test.ts`.
 - **Concepto:** **reutilizar la operación que ya existe.** Las reglas de una impresora están en un solo camino de escritura.
+
+### D-149 · Página de prueba: un pedido de prueba que el conector imprime como cualquier otro
+- **Qué:**
+  - `POST …/printers/:printerId/test-page` con `{ paperSize, colorMode }` → 202 `{ orderId, shortCode }`. Cualquier miembro, como reimprimir (D-115): no cambia la configuración;
+  - pide lo mismo que un pedido de un cliente (`testPageRefusal`):
+    - la impresora habilitada, vinculada (conector e `ippUri`, D-131) y `ONLINE`; si no, 409 `PRINTER_NOT_ACCEPTING_ORDERS`;
+    - un precio para ese papel y color; si no, 422 `PRICE_NOT_CONFIGURED`;
+    - el estado de la tienda no cuenta: una tienda en `ONBOARDING` prueba su impresora antes de abrir;
+  - la API genera un PDF de una página (`testPagePdf`, sin dependencias: Helvetica con WinAnsi). Lleva el nombre de la impresora, el papel, el color, el código corto, la hora en UTC y cuatro muestras de color o de gris. El nombre lo escribe la tienda: se escapa y se recorta;
+  - el PDF va al bucket `clean`, en `cleanPdfKey`, antes de crear las filas: el trabajo nunca apunta a un archivo que no existe;
+  - en una transacción se crean:
+    - el pedido, con `orders.is_test = true`, nacido `QUEUED` y sin presupuesto (`totalCents` e `impressions` nulos). Su `accessTokenHash` es el de un secreto que se tira: nadie lo abre desde el checkout;
+    - su documento `CLEAN`, con tamaño, sha256 y una página;
+    - el trabajo (intento 1);
+    - la primera entrada del historial: `null → QUEUED`, actor `user:<id>`, motivo `TEST_PAGE`;
+  - después avisa al gateway (`jobsAvailable`). El conector recibe un `job.dispatch` normal y sus informes siguen `decideJobEvent`: `COMPLETED`, o `NEEDS_ATTENTION` si falla;
+  - `AdminOrderResponse.isTest` lo dice en el detalle del pedido.
+- **Dónde:** `print-test-page.use-case.ts`, `test-page-rules.ts`, `test-page-pdf.ts`, `test-page.port.ts`, `prisma-test-page.repository.ts`, `s3-test-page-storage.ts` y `admin-printers.controller.ts`; en el contrato, `TestPageBody`, `TestPageResponse` y la ruta `printTestPage`; la migración `20261212000000_test_page`.
+- **Por qué un pedido y no un mensaje nuevo del protocolo:** el conector ya sabe descargar, comprobar el hash, imprimir e informar de un pedido, y `packages/edge-protocol` no se toca. La prueba recorre el camino de un cliente: si sale, un pedido real también.
+- **Por qué no mueve dinero:** no hay pago.
+  - `enqueueSettlement` solo actúa sobre pagos `AUTHORIZED`: completar, fallar o resolver la prueba no encola nada;
+  - `awaitingDecision` (D-114) exige un pago retenido: una prueba fallida no se queda pidiendo una decisión. Reimprimirla se rechaza (`NO_AUTHORIZED_PAYMENT`); la tienda pide otra o la cierra con "Cancel the order";
+  - `is_test` la separa de cualquier informe de ventas que venga después.
+- **Objetivo:** que la tienda compruebe impresora, conector y precios antes de que lo intente un cliente.
+- **Alternativa descartada:** la página de prueba de la propia impresora (IPP `Print-Test-Page` o similar). No todas la tienen, no pasa por la descarga del PDF y no comprueba ni el precio ni el papel.
+- **Si cambia el requisito:**
+  - más páginas o a doble cara: `TEST_PAGE_PAGES` y las opciones del caso de uso;
+  - limitar cuántas pruebas se piden: un límite por impresora antes de crear el pedido;
+  - en AWS, el rol de la API necesita escribir en `clean`, solo en `tenants/*/orders/*/document.pdf` (`docs/antes-de-produccion.md`). Es el único objeto que la API escribe ahí.
+  - Tests: `test-page-rules.test.ts`, `test-page-pdf.test.ts` y `test/test-page.e2e.test.ts`. El de la impresora de otra tienda se vio fallar una vez.
+- **Concepto:** **reutilizar el camino que ya funciona.** Una prueba que va por otro camino no prueba el de los clientes.
 
 ## Pendientes
 

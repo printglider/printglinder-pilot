@@ -15,11 +15,12 @@ import {
   UnprocessableEntityException,
   UseGuards,
 } from '@nestjs/common';
-import type { PrinterQrResponse, PrinterResponse } from '@selfprint/api-contract';
+import type { PrinterQrResponse, PrinterResponse, TestPageResponse } from '@selfprint/api-contract';
 import type { z } from 'zod';
 import { ZodBody } from '../../../common/http/zod-body.pipe.js';
 import type { AdminAccess } from '../application/admin-identity.port.js';
 import { ManagePrinters } from '../application/manage-printers.use-case.js';
+import { PrintTestPage } from '../application/print-test-page.use-case.js';
 import { PrinterQrCodes } from '../application/printer-qr.use-case.js';
 import {
   SHOP_SETUP_REPOSITORY,
@@ -29,7 +30,7 @@ import {
 } from '../application/shop-setup.repository.port.js';
 import { AdminAuthGuard, CurrentAdmin, RequireRole } from './admin-auth.guard.js';
 import { presentPrinter, presentQr } from './admin-presenters.js';
-import { PriceListBody, PrinterCreateBody, PrinterPatchBody } from './admin-setup.schemas.js';
+import { PriceListBody, PrinterCreateBody, PrinterPatchBody, TestPageBody } from './admin-setup.schemas.js';
 
 /**
  * Printers, their prices and their QR (block 6b: D-117, D-119, D-120). Every member reads and can get the QR to
@@ -43,6 +44,7 @@ export class AdminPrintersController {
     @Inject(SHOP_SETUP_REPOSITORY) private readonly setup: ShopSetupRepository,
     private readonly printers: ManagePrinters,
     private readonly qr: PrinterQrCodes,
+    private readonly testPages: PrintTestPage,
   ) {}
 
   @Get()
@@ -105,6 +107,25 @@ export class AdminPrintersController {
     if (result.ok) return presentQr(result.qr);
     if (result.reason === 'PRINTER_NOT_FOUND') throw new NotFoundException({ code: result.reason });
     throw new ConflictException({ code: result.reason });
+  }
+
+  /**
+   * A free test page through the printer's connector (D-149). Any member, as a reprint (D-115): it changes no setup.
+   * 409: the printer cannot take orders now (disabled, not linked, offline or in error). 422: no price for that paper
+   * and color.
+   */
+  @Post(':printerId/test-page')
+  @HttpCode(202)
+  async printTestPage(
+    @CurrentAdmin() access: AdminAccess,
+    @Param('printerId', ParseUUIDPipe) printerId: string,
+    @Body(new ZodBody(TestPageBody)) body: z.output<typeof TestPageBody>,
+  ): Promise<TestPageResponse> {
+    const result = await this.testPages.execute(access, printerId, body);
+    if (result.ok) return { orderId: result.orderId, shortCode: result.shortCode };
+    if (result.reason === 'PRINTER_NOT_FOUND') throw new NotFoundException({ code: result.reason });
+    if (result.reason === 'PRINTER_NOT_ACCEPTING_ORDERS') throw new ConflictException({ code: result.reason });
+    throw new UnprocessableEntityException({ code: result.reason });
   }
 
   /**

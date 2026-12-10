@@ -14,6 +14,7 @@ function order(status: AdminOrderResponse['status'], payment: AdminOrderResponse
     impressions: 10,
     printer: { id: ID, name: 'Front desk' },
     createdAt: '2026-12-09T15:00:00.000Z',
+    isTest: false,
     payment,
     jobs: [],
     history: [],

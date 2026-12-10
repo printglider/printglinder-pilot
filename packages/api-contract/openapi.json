@@ -3537,6 +3537,218 @@
         }
       }
     },
+    "/admin/tenants/{tenantId}/printers/{printerId}/test-page": {
+      "post": {
+        "operationId": "printTestPage",
+        "tags": [
+          "admin"
+        ],
+        "summary": "Print a free test page through the connector; it needs what a customer order needs (D-149)",
+        "security": [
+          {
+            "adminToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tenantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "The shop, one of GET /admin/me tenants."
+            }
+          },
+          {
+            "name": "printerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestPageBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestPageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "VALIDATION_FAILED"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "ADMIN_TOKEN_REQUIRED, ADMIN_TOKEN_INVALID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "ADMIN_TOKEN_REQUIRED",
+                        "ADMIN_TOKEN_INVALID"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "NO_ACCOUNT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "NO_ACCOUNT"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "TENANT_NOT_FOUND, PRINTER_NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "TENANT_NOT_FOUND",
+                        "PRINTER_NOT_FOUND"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PRINTER_NOT_ACCEPTING_ORDERS",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "PRINTER_NOT_ACCEPTING_ORDERS"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "PRICE_NOT_CONFIGURED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "PRICE_NOT_CONFIGURED"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ],
+                  "properties": {
+                    "code": {
+                      "const": "INTERNAL_ERROR"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/tenants/{tenantId}/agents": {
       "get": {
         "operationId": "listAgents",
@@ -4653,6 +4865,10 @@
           "createdAt": {
             "$ref": "#/components/schemas/IsoDateTime"
           },
+          "isTest": {
+            "type": "boolean",
+            "description": "A test page printed from the admin (D-149): no customer and no payment, never a sale."
+          },
           "payment": {
             "anyOf": [
               {
@@ -4794,6 +5010,7 @@
           "impressions",
           "printer",
           "createdAt",
+          "isTest",
           "payment",
           "jobs",
           "history"
@@ -6641,6 +6858,44 @@
           "ACTIVE",
           "SUSPENDED"
         ]
+      },
+      "TestPageBody": {
+        "type": "object",
+        "properties": {
+          "paperSize": {
+            "$ref": "#/components/schemas/PaperSize"
+          },
+          "colorMode": {
+            "$ref": "#/components/schemas/ColorMode"
+          }
+        },
+        "required": [
+          "paperSize",
+          "colorMode"
+        ],
+        "additionalProperties": false,
+        "description": "A paper size and color the printer has a price for: what a customer could order."
+      },
+      "TestPageResponse": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "description": "The test order. Follow the print with GET …/orders/:orderId.",
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "shortCode": {
+            "type": "string",
+            "minLength": 6,
+            "maxLength": 6,
+            "description": "Printed on the page, to match the paper with the order."
+          }
+        },
+        "required": [
+          "orderId",
+          "shortCode"
+        ],
+        "additionalProperties": false,
+        "description": "The test page is on its way to the connector (D-149)."
       },
       "Uuid": {
         "type": "string",

@@ -54,6 +54,7 @@ export function presentOrder(d: AdminOrderDetail): AdminOrderResponse {
     impressions: d.impressions,
     printer: ref(d.printer),
     createdAt: iso(d.createdAt),
+    isTest: d.isTest,
     payment: d.payment && {
       status: d.payment.status,
       amountCents: d.payment.amountCents,

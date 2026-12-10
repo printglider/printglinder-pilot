@@ -16,6 +16,8 @@ export interface AdminOrderDetail {
   readonly impressions: number | null;
   readonly printer: { readonly id: string; readonly name: string };
   readonly createdAt: Date;
+  /** A test page printed from the admin (D-149): no customer and no payment. */
+  readonly isTest: boolean;
   readonly payment: {
     readonly status: PaymentStatus;
     readonly amountCents: number;

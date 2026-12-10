@@ -53,6 +53,7 @@ export const AdminOrderResponse = z
     impressions: z.int().min(0).nullable(),
     printer: Ref,
     createdAt: IsoDateTime,
+    isTest: z.boolean().describe('A test page printed from the admin (D-149): no customer and no payment, never a sale.'),
     payment: z
       .strictObject({
         status: PaymentStatus,
@@ -265,6 +266,19 @@ export const PrinterQrResponse = z
   })
   .meta({ id: 'PrinterQrResponse' });
 
+// ---------- test page (D-149) ----------
+
+export const TestPageBody = z
+  .strictObject({ paperSize: PaperSize, colorMode: ColorMode })
+  .meta({ id: 'TestPageBody', description: 'A paper size and color the printer has a price for: what a customer could order.' });
+
+export const TestPageResponse = z
+  .strictObject({
+    orderId: Uuid.describe('The test order. Follow the print with GET …/orders/:orderId.'),
+    shortCode: z.string().length(6).describe('Printed on the page, to match the paper with the order.'),
+  })
+  .meta({ id: 'TestPageResponse', description: 'The test page is on its way to the connector (D-149).' });
+
 // ---------- connectors (D-118) ----------
 
 export const AgentResponse = z
@@ -389,6 +403,8 @@ export type PrinterCreateBody = z.input<typeof PrinterCreateBody>;
 export type PrinterPatchBody = z.input<typeof PrinterPatchBody>;
 export type PriceListBody = z.input<typeof PriceListBody>;
 export type PrinterQrResponse = z.output<typeof PrinterQrResponse>;
+export type TestPageBody = z.input<typeof TestPageBody>;
+export type TestPageResponse = z.output<typeof TestPageResponse>;
 export type AgentResponse = z.output<typeof AgentResponse>;
 export type AgentCreateBody = z.input<typeof AgentCreateBody>;
 export type PairingCodeResponse = z.output<typeof PairingCodeResponse>;

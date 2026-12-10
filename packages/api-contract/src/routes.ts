@@ -23,6 +23,8 @@ import {
   RevokeAgentResponse,
   ShopPatchBody,
   ShopResponse,
+  TestPageBody,
+  TestPageResponse,
 } from './admin.ts';
 import {
   CheckoutPrinterResponse,
@@ -361,6 +363,17 @@ export const routes = {
     params: { ...TenantParam, printerId: PathUuid() },
     success: { status: 200, schema: PrinterQrResponse },
     errors: { 400: BAD_INPUT, 404: ['PRINTER_NOT_FOUND'], 409: ['QR_VERSION_EXHAUSTED'] },
+  }),
+  printTestPage: route({
+    method: 'POST',
+    path: '/admin/tenants/{tenantId}/printers/{printerId}/test-page',
+    tag: 'admin',
+    summary: 'Print a free test page through the connector; it needs what a customer order needs (D-149)',
+    access: 'member',
+    params: { ...TenantParam, printerId: PathUuid() },
+    body: TestPageBody,
+    success: { status: 202, schema: TestPageResponse },
+    errors: { 400: BAD_INPUT, 404: ['PRINTER_NOT_FOUND'], 409: ['PRINTER_NOT_ACCEPTING_ORDERS'], 422: ['PRICE_NOT_CONFIGURED'] },
   }),
   listAgents: route({
     method: 'GET',
