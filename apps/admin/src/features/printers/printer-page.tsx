@@ -44,7 +44,7 @@ export function PrinterPage({ printerId }: { printerId: string }) {
     <Button asChild variant="ghost" size="sm" className="w-fit">
       <Link href={printersPath(tenantId)}>
         <ArrowLeftIcon />
-        Printers
+        Locations &amp; Printers
       </Link>
     </Button>
   );
