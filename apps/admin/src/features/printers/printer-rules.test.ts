@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { ERROR_TEXT } from '@/lib/api/error-messages';
-import { notTakingOrdersReason, printerPathError, savePrinterError, statusReasonsText, takesOrders } from './printer-rules';
+import {
+  notTakingOrdersReason,
+  printerPathError,
+  printTestPageError,
+  savePrinterError,
+  statusReasonsText,
+  takesOrders,
+  testPageBlocker,
+  testPageChoices,
+} from './printer-rules';
 
 describe('takesOrders (D-131)', () => {
   it('only when linked, enabled and online', () => {
@@ -65,5 +74,42 @@ describe('printer errors', () => {
     expect(printerPathError('VALIDATION_FAILED')).toBe(ERROR_TEXT.printerNotFound);
     expect(printerPathError('QR_VERSION_EXHAUSTED')).toBe(ERROR_TEXT.qrVersionExhausted);
     expect(printerPathError('NETWORK_ERROR')).toBe(ERROR_TEXT.network);
+  });
+});
+
+describe('test page (D-150)', () => {
+  const price = (paperSize: 'LETTER' | 'LEGAL' | 'TABLOID', colorMode: 'BW' | 'COLOR') => ({ paperSize, colorMode, perImpressionCents: 15 });
+  const ready = { linked: true, enabled: true, status: 'ONLINE' as const, prices: [price('LETTER', 'BW')] };
+
+  it('offers only the paper sizes and colors with a price, Letter and black and white first', () => {
+    const prices = [price('TABLOID', 'COLOR'), price('LETTER', 'COLOR'), price('LETTER', 'BW')];
+    expect(testPageChoices({ prices })).toEqual([
+      { paperSize: 'LETTER', colorMode: 'BW' },
+      { paperSize: 'LETTER', colorMode: 'COLOR' },
+      { paperSize: 'TABLOID', colorMode: 'COLOR' },
+    ]);
+    expect(testPageChoices({ prices: [] })).toEqual([]);
+  });
+
+  it('a ready printer with a price can print one', () => {
+    expect(testPageBlocker(ready)).toBeNull();
+  });
+
+  it('says what to fix first, in the order the API refuses (409 before 422)', () => {
+    expect(testPageBlocker({ ...ready, enabled: false, linked: false, prices: [] })).toMatch(/disabled/);
+    expect(testPageBlocker({ ...ready, linked: false, status: 'OFFLINE', prices: [] })).toMatch(/Link the printer/);
+    expect(testPageBlocker({ ...ready, status: 'ERROR' })).toMatch(/problem/);
+    expect(testPageBlocker({ ...ready, status: 'OFFLINE', prices: [] })).toMatch(/offline/);
+    expect(testPageBlocker({ ...ready, prices: [] })).toMatch(/Set a price first/);
+  });
+
+  it.each([
+    ['PRINTER_NOT_FOUND', ERROR_TEXT.printerNotFound],
+    ['PRINTER_NOT_ACCEPTING_ORDERS', ERROR_TEXT.testPagePrinterNotReady],
+    ['PRICE_NOT_CONFIGURED', ERROR_TEXT.testPageNoPrice],
+    ['VALIDATION_FAILED', ERROR_TEXT.validation],
+    ['NETWORK_ERROR', ERROR_TEXT.network],
+  ] as const)('printing: %s', (code, text) => {
+    expect(printTestPageError(code)).toBe(text);
   });
 });

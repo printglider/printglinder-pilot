@@ -1,4 +1,5 @@
 import type { PrinterResponse } from '@selfprint/api-contract';
+import { COLOR_MODES, PAPER_SIZES, type ColorMode, type PaperSize } from '@selfprint/domain';
 import type { ApiErrorCode } from '@/lib/api/client';
 import { commonErrorMessage, ERROR_TEXT, type ErrorText } from '@/lib/api/error-messages';
 
@@ -88,6 +89,48 @@ export function printerPathError(
       return ERROR_TEXT.printerNotFound;
     case 'QR_VERSION_EXHAUSTED':
       return ERROR_TEXT.qrVersionExhausted;
+    default:
+      return commonErrorMessage(code);
+  }
+}
+
+/** A paper size and color a test page can be printed in: one the printer has a price for (D-149). */
+export interface TestPageChoice {
+  readonly paperSize: PaperSize;
+  readonly colorMode: ColorMode;
+}
+
+/** The priced paper sizes and colors, in the order of the price list: Letter first, black and white first. */
+export function testPageChoices(printer: Pick<PrinterResponse, 'prices'>): TestPageChoice[] {
+  return PAPER_SIZES.flatMap((paperSize) =>
+    COLOR_MODES.filter((colorMode) => printer.prices.some((p) => p.paperSize === paperSize && p.colorMode === colorMode)).map(
+      (colorMode) => ({ paperSize, colorMode }),
+    ),
+  );
+}
+
+/**
+ * Why a test page can't be printed now, or null (D-150). The API decides (D-149); this only avoids a button that
+ * would answer 409 or 422, and says what to fix first: the same things a customer order needs.
+ */
+export function testPageBlocker(printer: Pick<PrinterResponse, 'linked' | 'enabled' | 'status' | 'prices'>): string | null {
+  if (!printer.enabled) return 'The printer is disabled. Enable it to print a test page.';
+  if (!printer.linked) return 'Link the printer to a device first, from a connector of its location.';
+  if (printer.status === 'ERROR') return 'The printer reports a problem. Fix it and try again.';
+  if (printer.status !== 'ONLINE') return "The printer is offline. Check that it's on, and that the shop's PC with the connector is on.";
+  if (printer.prices.length === 0) return 'Set a price first: a test page needs what a customer order needs.';
+  return null;
+}
+
+/** POST …/printers/:id/test-page (D-149). */
+export function printTestPageError(code: ApiErrorCode<'printTestPage'>): ErrorText {
+  switch (code) {
+    case 'PRINTER_NOT_FOUND':
+      return ERROR_TEXT.printerNotFound;
+    case 'PRINTER_NOT_ACCEPTING_ORDERS':
+      return ERROR_TEXT.testPagePrinterNotReady;
+    case 'PRICE_NOT_CONFIGURED':
+      return ERROR_TEXT.testPageNoPrice;
     default:
       return commonErrorMessage(code);
   }

@@ -36,6 +36,8 @@ export const ERROR_TEXT = {
   agentRevoked: 'This connector was revoked.',
   agentOffline: "The connector is offline: the shop's PC is off or has no internet. Turn it on and try again.",
   discoveryNotFound: "This connector hasn't searched for printers yet.",
+  testPagePrinterNotReady: "The printer can't print right now: it's offline, disabled or not linked. Fix it and try again.",
+  testPageNoPrice: 'This printer has no price for that paper and color. Set one in Prices first.',
 } as const;
 
 export type ErrorText = (typeof ERROR_TEXT)[keyof typeof ERROR_TEXT];

@@ -32,6 +32,7 @@ import { PricesCard } from './prices-card';
 import { notTakingOrdersReason, printerPathError, savePrinterError, statusReasonsText } from './printer-rules';
 import { VENDOR_OPTIONS } from './printers-page';
 import { QrCard } from './qr-card';
+import { TestPageCard } from './test-page-card';
 import { usePrinter, useRefreshPrinters } from './use-printers';
 
 export function PrinterPage({ printerId }: { printerId: string }) {
@@ -73,6 +74,7 @@ export function PrinterPage({ printerId }: { printerId: string }) {
         description={statusReasonsText(data.statusReasons)}
       />
       <DeviceCard printer={data} />
+      <TestPageCard printer={data} />
       <div className="grid items-start gap-6 lg:grid-cols-2">
         <GeneralCard printer={data} />
         <QrCard printer={data} />

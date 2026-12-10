@@ -60,6 +60,7 @@ export function OrderPage({ orderId }: { orderId: string }) {
           <span className="flex flex-wrap items-center gap-3">
             Order <span className="font-mono">{data.shortCode}</span>
             <OrderStatusBadge status={data.status} />
+            {data.isTest ? <Badge variant="secondary">Test page</Badge> : null}
           </span>
         }
       />
@@ -119,7 +120,7 @@ function Payment({ order }: { order: AdminOrderResponse }) {
             ) : null}
           </dl>
         ) : (
-          <p className="text-muted-foreground text-sm">No payment.</p>
+          <p className="text-muted-foreground text-sm">{order.isTest ? 'No payment: a test page is free.' : 'No payment.'}</p>
         )}
       </CardContent>
     </Card>
@@ -213,7 +214,7 @@ function Decision({ order }: { order: AdminOrderResponse }) {
                 </Button>
               }
               title={held ? text.title(amount) : (text.titleNotHeld ?? text.title(amount))}
-              description={text.body}
+              description={order.isTest ? "A test page has no payment: only the order's status changes." : text.body}
               confirmLabel={label}
               destructive={action === 'VOID'}
               onConfirm={() => resolve.mutateAsync(action)}

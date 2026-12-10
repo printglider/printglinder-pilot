@@ -21,7 +21,7 @@ Cada decisión estructural o funcional del código queda aquí. Sirve para dos c
 | [admin.md](admin.md) | Módulo `admin` de la API: login (Clerk, falso en local), acceso por tienda y roles, resolver pedidos que necesitan a una persona, tienda, ubicaciones, impresoras, precios, QR y conectores; búsqueda y vinculación de impresoras (bloque 8); página de prueba (D-149) |
 | [barridos.md](barridos.md) | Bloque 5: barridos periódicos (pedidos abandonados, pagos `PENDING`, informe de atención, limpieza) y `PeriodicTask` |
 | [api-contract.md](api-contract.md) | Bloque 7: paquete `@selfprint/api-contract` (contrato HTTP en Zod de checkout y admin), errores con `code`, comprobación en los e2e, `openapi.json`; seguimiento del pedido y `accessToken` en el checkout |
-| [admin-web.md](admin-web.md) | Bloque 9: web del admin (`apps/admin`). Stack, cliente de la API y errores por `code`, login intercambiable, rutas, solo inglés, atención y pedidos, permisos en pantalla, precios, QR, conectores y la pantalla de buscar y vincular impresoras |
+| [admin-web.md](admin-web.md) | Bloque 9: web del admin (`apps/admin`). Stack, cliente de la API y errores por `code`, login intercambiable, rutas, solo inglés, atención y pedidos, permisos en pantalla, precios, QR, conectores, la pantalla de buscar y vincular impresoras y la página de prueba (D-150) |
 
 El flujo completo de un pedido (quién habla con quién) está en [../flujo.md](../flujo.md). Lo que falta antes del primer despliegue real, en [../antes-de-produccion.md](../antes-de-produccion.md).
 

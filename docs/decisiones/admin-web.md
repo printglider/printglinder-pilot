@@ -165,6 +165,20 @@ Cómo arrancarlo: con el backend de Docker en marcha (`AGENTS.md` §4), `pnpm --
 - **Si cambia el requisito:** un motivo nuevo de la API se añade a `API_STATUS_REASON_TEXT`; si no, saldrá como si lo mandara la impresora. Si el contrato separa los motivos de la API de los de IPP, `statusReasonsText` deja de mezclarlos. Tests: `printer-rules.test.ts`.
 - **Concepto:** **un dato, un sitio.** Si dos distintivos dicen lo mismo, el segundo no informa y esconde lo que de verdad falta.
 
+### D-150 · Página de prueba en la página de cada impresora
+- **Qué:**
+  - una tarjeta "Test page" bajo la del dispositivo, para cualquier miembro (D-149);
+  - el desplegable solo ofrece los papeles y colores con precio, en el orden de la lista de precios (`testPageChoices`);
+  - si la impresora no puede imprimir, el botón se desactiva y la tarjeta dice qué arreglar primero, en el orden en que la API lo rechaza: deshabilitada, sin vincular, con un error, desconectada y, al final, sin precio (`testPageBlocker`);
+  - al enviarla, un aviso con el código corto que sale en el papel y un enlace al pedido, para ver cuándo se imprime;
+  - en el pedido, el distintivo "Test page" junto al estado, y "No payment: a test page is free." en el pago. Si falla, resolverla no habla de cobrar al cliente: solo cambia el estado del pedido.
+- **Dónde:** `apps/admin/src/features/printers/test-page-card.tsx`, `printer-rules.ts` (con `printer-rules.test.ts`), `printer-page.tsx`, `features/orders/order-page.tsx` y `lib/api/error-messages.ts`.
+- **Por qué desactivar y no dejar que la API responda:** la tienda ve qué le falta antes de pulsar. La API comprueba lo mismo igualmente: la pantalla nunca es la autoridad.
+- **Objetivo:** probar la impresora desde el admin, sin un cliente ni un pago.
+- **Alternativa descartada:** un botón en la lista de impresoras. En la página de la impresora están a la vista el estado, el vínculo y los precios que la prueba necesita.
+- **Si cambia el requisito:** si la API añade un motivo de rechazo, va a `testPageBlocker` y a `printTestPageError`. Tests: `printer-rules.test.ts`.
+- **Concepto:** **decir qué falta, no solo que falla.** Un botón desactivado sin motivo hace que la tienda llame a soporte.
+
 ## Pendientes
 
 | Tema | Quién decide | Dónde impacta |
