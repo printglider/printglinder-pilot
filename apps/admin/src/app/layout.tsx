@@ -4,8 +4,8 @@ import { Providers } from './providers';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: { default: 'Self Print · Shop admin', template: '%s · Self Print' },
-  description: 'Manage your Self Print shop: orders that need a person, printers, prices and connectors.',
+  title: { default: 'PrintGlider · Shop admin', template: '%s · PrintGlider' },
+  description: 'Manage your PrintGlider shop: orders that need a person, printers, prices and connectors.',
   // A private panel: search engines have nothing to index here.
   robots: { index: false, follow: false },
 };

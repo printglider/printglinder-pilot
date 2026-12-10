@@ -39,7 +39,7 @@ export function SettingsPage() {
 
   return (
     <div className="grid gap-6">
-      <PageHeader title="Settings" />
+      <PageHeader title="Company profile" />
       {shop.isPending ? <PageSkeleton rows={1} /> : null}
       {shop.isError ? <ErrorAlert error={shop.error} onRetry={() => void shop.refetch()} /> : null}
       {shop.data ? <ShopForm shop={shop.data} /> : null}
@@ -83,7 +83,7 @@ function ShopForm({ shop }: { shop: ShopResponse }) {
           Shop <Badge variant="secondary">{SHOP_STATUS_LABEL[shop.status]}</Badge>
         </CardTitle>
         <CardDescription>
-          Plan: {shop.plan.name}. The plan and the payment provider are managed by Self Print.
+          Plan: {shop.plan.name}. The plan and the payment provider are managed by PrintGlider.
         </CardDescription>
       </CardHeader>
       <Form {...form}>
@@ -94,7 +94,7 @@ function ShopForm({ shop }: { shop: ShopResponse }) {
               control={form.control}
               name="notificationEmail"
               label="Contact email"
-              description="Self Print uses it to contact the shop."
+              description="PrintGlider uses it to contact the shop."
               type="email"
               autoComplete="email"
               disabled={!canManage}

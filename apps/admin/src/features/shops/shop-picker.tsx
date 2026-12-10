@@ -66,7 +66,7 @@ export function ShopPicker() {
 export function MeError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   const noAccount = isApiRequestError(error) && error.code === 'NO_ACCOUNT';
   return (
-    <CenteredCard title={noAccount ? 'No Self Print account' : 'Choose a shop'}>
+    <CenteredCard title={noAccount ? 'No PrintGlider account' : 'Choose a shop'}>
       <ErrorAlert error={error} {...(noAccount ? {} : { onRetry })} />
       <SignOutButton />
     </CenteredCard>

@@ -17,7 +17,7 @@ export function LoginScreen() {
   }, [status, router, next]);
 
   return (
-    <CenteredCard title="Sign in to Self Print">
+    <CenteredCard title="Sign in to PrintGlider">
       <SignInScreen onSignedIn={() => router.replace(next)} />
     </CenteredCard>
   );
