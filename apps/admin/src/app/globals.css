@@ -41,36 +41,36 @@
 }
 
 :root {
-  /* PrintGlider palette (prototipos/interfaces-printglider.html). */
+  /* PrintGlider palette: navy menu, teal accent (the first pilot design). */
   --radius: 0.75rem;
-  --background: #f3f5f9;
-  --foreground: #0f172a;
-  --card: #ffffff;
-  --card-foreground: #0f172a;
-  --popover: #ffffff;
-  --popover-foreground: #0f172a;
-  --primary: #1d4ed8;
-  --primary-foreground: #ffffff;
-  --secondary: #eef2f7;
-  --secondary-foreground: #0f172a;
-  --muted: #eef2f7;
-  --muted-foreground: #536079;
-  --accent: #e8eeff;
-  --accent-foreground: #1d4ed8;
-  --destructive: #b91c1c;
-  --warning: #9a5b06;
-  --success: #15803d;
-  --border: #dce3ed;
-  --input: #dce3ed;
-  --ring: #1d4ed8;
-  --sidebar: #0f172a;
-  --sidebar-foreground: #e3e9f2;
-  --sidebar-primary: #1d4ed8;
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #17223a;
-  --sidebar-accent-foreground: #ffffff;
-  --sidebar-border: #24324d;
-  --sidebar-ring: #86adff;
+  --background: oklch(0.975 0.004 240);
+  --foreground: oklch(0.2 0.03 250);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.2 0.03 250);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.2 0.03 250);
+  --primary: oklch(0.52 0.12 200);
+  --primary-foreground: oklch(0.99 0 0);
+  --secondary: oklch(0.96 0.008 240);
+  --secondary-foreground: oklch(0.25 0.04 250);
+  --muted: oklch(0.96 0.008 240);
+  --muted-foreground: oklch(0.5 0.03 250);
+  --accent: oklch(0.95 0.03 200);
+  --accent-foreground: oklch(0.4 0.1 200);
+  --destructive: oklch(0.55 0.2 25);
+  --warning: oklch(0.6 0.13 70);
+  --success: oklch(0.55 0.13 155);
+  --border: oklch(0.92 0.008 240);
+  --input: oklch(0.9 0.01 240);
+  --ring: oklch(0.62 0.11 200);
+  --sidebar: oklch(0.25 0.05 250);
+  --sidebar-foreground: oklch(0.93 0.01 250);
+  --sidebar-primary: oklch(0.72 0.12 195);
+  --sidebar-primary-foreground: oklch(0.2 0.04 250);
+  --sidebar-accent: oklch(0.33 0.06 250);
+  --sidebar-accent-foreground: oklch(0.99 0 0);
+  --sidebar-border: oklch(0.32 0.05 250);
+  --sidebar-ring: oklch(0.72 0.12 195);
 }
 
 .dark {
@@ -127,4 +127,38 @@
     inset: 0;
     margin: auto;
   }
+}
+
+/* Pilot look: soft shadows, a faint dot texture, and no boxes inside boxes. */
+body {
+  background-image: radial-gradient(oklch(0.5 0.03 250 / 0.07) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+aside.bg-sidebar {
+  background-image: linear-gradient(180deg, oklch(0.27 0.055 250), oklch(0.21 0.045 250));
+}
+[data-slot='card'] {
+  border-color: transparent;
+  box-shadow: 0 1px 2px oklch(0.2 0.03 250 / 0.06), 0 6px 20px -8px oklch(0.2 0.03 250 / 0.14);
+}
+[data-slot='step'] {
+  background: var(--card);
+  border-radius: calc(var(--radius) + 4px);
+  padding: 1.5rem;
+  box-shadow: 0 1px 2px oklch(0.2 0.03 250 / 0.06), 0 6px 20px -8px oklch(0.2 0.03 250 / 0.14);
+}
+[data-slot='step'] [data-slot='card'] {
+  box-shadow: none;
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+[data-slot='step'] [data-slot='card-header'],
+[data-slot='step'] [data-slot='card-content'],
+[data-slot='step'] [data-slot='card-footer'] {
+  padding-left: 0;
+  padding-right: 0;
+}
+[role='dialog'] {
+  box-shadow: 0 24px 60px -12px oklch(0.2 0.03 250 / 0.35);
 }
