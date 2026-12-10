@@ -3,7 +3,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { AgentCreateBody, type AgentResponse, type PairingCodeResponse } from '@selfprint/api-contract';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { LoaderCircleIcon, PlusIcon, SearchIcon } from 'lucide-react';
+import { DownloadIcon, LoaderCircleIcon, PlusIcon, SearchIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -44,6 +44,19 @@ export function ConnectorsPage() {
         title="Connectors"
         description="A connector is the Self Print program on a PC of the shop. It sends the jobs to the printers of its location."
         actions={
+          <span className="flex flex-wrap gap-2">
+          <Button asChild variant="outline">
+            <a href="/downloads/printglider-edge-connector-x86_64.msi" download>
+              <DownloadIcon />
+              Download for Windows
+            </a>
+          </Button>
+          <Button asChild variant="outline">
+            <a href="/downloads/printglider-edge-connector-linux-x86_64.tar.gz" download>
+              <DownloadIcon />
+              Download for Linux
+            </a>
+          </Button>
           <OwnerOnly>
             {(allowed) =>
               allowed ? (
@@ -56,6 +69,7 @@ export function ConnectorsPage() {
               )
             }
           </OwnerOnly>
+          </span>
         }
       />
       <PairingCodeDialog pairing={pairing} onClose={() => setPairing(null)} />
