@@ -1,8 +1,9 @@
 'use client';
 
 import type { PrinterResponse } from '@selfprint/api-contract';
-import { DownloadIcon, EllipsisIcon, LinkIcon, PencilIcon, PrinterIcon, QrCodeIcon, RefreshCwIcon, TagIcon, UnlinkIcon } from 'lucide-react';
+import { DownloadIcon, EllipsisIcon, LinkIcon, PencilIcon, PrinterIcon, QrCodeIcon, RefreshCwIcon, TagIcon, Trash2Icon, UnlinkIcon } from 'lucide-react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Breadcrumbs } from '@/components/app/breadcrumbs';
 import { CopyButton } from '@/components/app/copy-button';
@@ -26,6 +27,7 @@ import { countOf, formatDate, formatWhen } from '@/lib/format';
 import { connectorPath, locationPath, printersPath } from '@/lib/routes';
 import { useNow } from '@/lib/use-now';
 import { useCanManage, useShop } from '../shops/shop-context';
+import { DeletePrinterDialog } from './delete-printer-dialog';
 import { EditPrinterDialog } from './edit-printer-dialog';
 import { LinkPrinterDialog, UnlinkPrinterDialog } from './link-printer-dialog';
 import { PriceSheets } from './price-sheets';
@@ -52,7 +54,7 @@ export function PrinterPage({ printerId }: { printerId: string }) {
   return <PrinterView printer={printer.data} />;
 }
 
-type PageDialog = 'test' | 'edit' | 'prices' | 'qr' | 'reissue' | 'link' | 'unlink';
+type PageDialog = 'test' | 'edit' | 'prices' | 'qr' | 'reissue' | 'link' | 'unlink' | 'delete';
 
 /**
  * One printer: its state and the switch at the top, its prices drawn on the paper they are for, its details and
@@ -61,6 +63,7 @@ type PageDialog = 'test' | 'edit' | 'prices' | 'qr' | 'reissue' | 'link' | 'unli
 function PrinterView({ printer }: { printer: PrinterResponse }) {
   const { tenantId } = useShop();
   const canManage = useCanManage();
+  const router = useRouter();
   const now = useNow(60_000);
   const [dialog, setDialog] = useState<PageDialog | null>(null);
   const power = usePrinterPower(printer, { onAddPrices: () => setDialog('prices') });
@@ -138,6 +141,10 @@ function PrinterView({ printer }: { printer: PrinterResponse }) {
                     <DropdownMenuItem variant="destructive" onSelect={() => setDialog('reissue')}>
                       <RefreshCwIcon aria-hidden />
                       Reissue QR code…
+                    </DropdownMenuItem>
+                    <DropdownMenuItem variant="destructive" onSelect={() => setDialog('delete')}>
+                      <Trash2Icon aria-hidden />
+                      Delete printer…
                     </DropdownMenuItem>
                   </>
                 ) : null}
@@ -255,6 +262,12 @@ function PrinterView({ printer }: { printer: PrinterResponse }) {
       <ReissueQrDialog printer={printer} open={dialog === 'reissue'} onOpenChange={openOnly('reissue')} onReissued={() => setDialog('qr')} />
       <LinkPrinterDialog printer={printer} open={dialog === 'link'} onOpenChange={openOnly('link')} />
       <UnlinkPrinterDialog printer={printer} open={dialog === 'unlink'} onOpenChange={openOnly('unlink')} />
+      <DeletePrinterDialog
+        printer={printer}
+        open={dialog === 'delete'}
+        onOpenChange={openOnly('delete')}
+        onDeleted={() => router.replace(printersPath(tenantId))}
+      />
     </>
   );
 }

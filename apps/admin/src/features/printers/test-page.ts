@@ -1,8 +1,9 @@
-import type { CreateOrderResponse, DocumentUploadResponse, OrderResponse, PrinterResponse } from '@selfprint/api-contract';
+import type { AdminOrderResponse, CreateOrderResponse, DocumentUploadResponse, OrderResponse, PrinterResponse } from '@selfprint/api-contract';
 import type { PaperSize } from '@selfprint/domain';
 import type { ApiCall } from '@/lib/api/client';
 import { API_URL } from '@/lib/config';
-import { COLOR_MODE_LABEL, PAPER_SIZE_LABEL } from '@/lib/labels';
+import { COLOR_MODE_LABEL, ORDER_STATUS_LABEL, PAPER_SIZE_LABEL } from '@/lib/labels';
+import { orderProblem } from '../orders/resolution';
 import { testPageFailureText, type TestPageChoice } from './printer-rules';
 
 /**
@@ -98,6 +99,19 @@ export const TEST_PAGE_STEPS = ['Creating the test order', 'Checking the file', 
 export type TestPageOutcome = { readonly printed: boolean; readonly text: string };
 
 /**
+ * Why a test page didn't print, in the words of the order page (D-155): what the printer said, and how many sides
+ * came out. Without the admin view of the order, its state.
+ */
+export function testPageNotPrintedText(
+  order: Pick<AdminOrderResponse, 'status' | 'printer' | 'jobs'> | null,
+  status: OrderResponse['status'],
+  shortCode: string,
+): string {
+  const why = order ? orderProblem(order) : `The printer didn't finish it: ${ORDER_STATUS_LABEL[status].toLowerCase()}.`;
+  return `${why} Test code ${shortCode}.`;
+}
+
+/**
  * Runs the whole real flow with the generated page (D-148): the order from the printer's QR, the upload, the
  * doc-worker's check, the fake payment and the job to the connector. `onStep` gets the index of TEST_PAGE_STEPS
  * that starts. Payment uses the fake provider, so no money moves.
@@ -154,7 +168,11 @@ export async function runTestPage({
       await sleep(1000);
     }
     if (view.status === 'COMPLETED') return { printed: true, text: `Printed. Check the tray of ${printer.name}. Test code ${order.shortCode}.` };
-    if (FINAL.includes(view.status)) return { printed: false, text: `The printer did not finish it: ${view.status}. Test code ${order.shortCode}.` };
+    if (FINAL.includes(view.status)) {
+      // The admin view of the order has the job: its state, the printer's reason and the sides that came out.
+      const adminView = await api('getAdminOrder', { params: { tenantId, orderId: order.orderId } }).catch(() => null);
+      return { printed: false, text: testPageNotPrintedText(adminView, view.status, order.shortCode) };
+    }
     return { printed: false, text: `No answer from the connector after 3 minutes. Is the shop's PC on? Test code ${order.shortCode}.` };
   } catch (e) {
     return { printed: false, text: testPageFailureText(e instanceof Error ? e.message : String(e)) };

@@ -18,7 +18,7 @@ import { JOB_STATE_TONE, ORDER_STATUS_TONE, PAYMENT_STATUS_TONE } from '@/lib/st
 import { useShop } from '../shops/shop-context';
 import { useMe } from '../shops/use-me';
 import { OrderDecision } from './order-decision';
-import { actorLabel, availableResolutions, getOrderError, moneyHeld, orderProblem } from './resolution';
+import { actorLabel, availableResolutions, getOrderError, jobErrorText, moneyHeld, orderProblem } from './resolution';
 import { useAdminOrder } from './use-order';
 
 /** One order: what went wrong and the decision, then its money, its print attempts and its history (D-113). */
@@ -157,7 +157,17 @@ function Jobs({ order }: { order: AdminOrderResponse }) {
                 <TableCell className="text-right tabular-nums">
                   {job.impressionsCompleted ?? '?'} of {job.expectedImpressions}
                 </TableCell>
-                <TableCell className="text-muted-foreground font-mono text-xs">{job.errorCode ?? '—'}</TableCell>
+                <TableCell className="whitespace-normal">
+                  {/* In words (D-155); the printer's own code stays under it, for whoever services the printer. */}
+                  {job.errorCode ? (
+                    <span className="grid gap-0.5">
+                      <span>{jobErrorText(job.errorCode)}</span>
+                      <span className="text-muted-foreground font-mono text-xs">{job.errorCode}</span>
+                    </span>
+                  ) : (
+                    <span className="text-muted-foreground">—</span>
+                  )}
+                </TableCell>
                 <TableCell className="text-muted-foreground text-right">{formatDateTime(job.dispatchedAt)}</TableCell>
               </TableRow>
             ))}

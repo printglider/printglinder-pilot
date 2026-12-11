@@ -1,5 +1,6 @@
+import type { AdminOrderResponse } from '@selfprint/api-contract';
 import { describe, expect, it } from 'vitest';
-import { testPagePdf } from './test-page';
+import { testPageNotPrintedText, testPagePdf } from './test-page';
 
 const text = (pdf: Uint8Array) => Array.from(pdf, (c) => String.fromCharCode(c)).join('');
 const sheet = { printer: 'Front desk', shop: 'Sunshine Prints - Brickell', code: 'K7P2QM', when: 'Thu, 10 Dec 2026 16:00:00 GMT' };
@@ -30,5 +31,35 @@ describe('testPagePdf', () => {
       expect(offsets).toHaveLength(5);
       offsets.forEach((offset, i) => expect(pdf.slice(offset).startsWith(`${i + 1} 0 obj`)).toBe(true));
     }
+  });
+});
+
+describe('testPageNotPrintedText (D-155)', () => {
+  type Job = AdminOrderResponse['jobs'][number];
+  const job = (state: Job['state'], done: number | null, errorCode: string | null): Job => ({
+    attempt: 1,
+    state,
+    expectedImpressions: 1,
+    impressionsCompleted: done,
+    errorCode,
+    dispatchedAt: '2026-12-10T16:00:00.000Z',
+  });
+  const order = (status: AdminOrderResponse['status'], jobs: Job[]) => ({ status, printer: { id: 'p', name: 'Front desk' }, jobs });
+
+  it("says what the printer said, in the order page's words, with the test code", () => {
+    expect(testPageNotPrintedText(order('NEEDS_ATTENTION', [job('REJECTED', 0, 'media-empty-error')]), 'NEEDS_ATTENTION', 'K7P2QM')).toBe(
+      "Front desk didn't print it. The printer says: out of paper. Test code K7P2QM.",
+    );
+    expect(testPageNotPrintedText(order('NEEDS_ATTENTION', [job('FAILED', 0, 'PRINTER_OFFLINE')]), 'NEEDS_ATTENTION', 'K7P2QM')).toBe(
+      'Printing stopped on Front desk before the end. The printer was offline. Test code K7P2QM.',
+    );
+  });
+
+  it('says when it never reached the printer', () => {
+    expect(testPageNotPrintedText(order('CANCELLED', []), 'CANCELLED', 'K7P2QM')).toBe('It never reached Front desk. Test code K7P2QM.');
+  });
+
+  it("falls back to the order's state in words when the admin view didn't load", () => {
+    expect(testPageNotPrintedText(null, 'PARTIAL', 'K7P2QM')).toBe("The printer didn't finish it: partly printed. Test code K7P2QM.");
   });
 });

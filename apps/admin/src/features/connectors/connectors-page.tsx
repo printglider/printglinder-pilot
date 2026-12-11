@@ -1,7 +1,7 @@
 'use client';
 
 import type { AgentResponse } from '@selfprint/api-contract';
-import { CircleHelpIcon, LoaderCircleIcon, PlusIcon, SearchIcon } from 'lucide-react';
+import { BanIcon, CircleHelpIcon, LoaderCircleIcon, PlusIcon, SearchIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -15,13 +15,15 @@ import { ConnectorGlyph } from '@/components/art/glyphs';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { connectorPath } from '@/lib/routes';
 import { useNow } from '@/lib/use-now';
-import { useShop } from '../shops/shop-context';
+import { useCanManage, useShop } from '../shops/shop-context';
 import { AddConnectorDialog } from './add-connector-dialog';
 import { canSearch, connectorDetail, connectorState, connectorsForList, type ConnectorState } from './connector-rules';
 import { DownloadMenu } from './download-menu';
 import { NewCodeButton, usePairingCode, type PairingCode } from './pairing-code-dialog';
+import { RevokeConnectorDialog } from './revoke-connector-dialog';
 import { SetupGuide } from './setup-guide';
 import { useAgents } from './use-agents';
 import { useStartDiscovery } from './use-discovery';
@@ -35,8 +37,10 @@ export function ConnectorsPage() {
   const agents = useAgents(tenantId);
   const now = useNow(30_000);
   const code = usePairingCode();
+  const canManage = useCanManage();
   const [adding, setAdding] = useState(false);
   const [how, setHow] = useState(false);
+  const [revoking, setRevoking] = useState<AgentResponse | null>(null);
 
   const list = connectorsForList(agents.data ?? []);
   const settingUp =
@@ -74,7 +78,7 @@ export function ConnectorsPage() {
         list.length === 0 ? (
           <p className="text-muted-foreground border-hairline border-y py-6">No connectors yet. Add one for each location, on a PC that stays on.</p>
         ) : (
-          <Table className="min-w-[720px] table-fixed">
+          <Table className="min-w-[760px] table-fixed">
             <TableHeader>
               <TableRow>
                 <TableHead className="w-[32%]">Connector</TableHead>
@@ -84,6 +88,11 @@ export function ConnectorsPage() {
                 <TableHead className="w-[14%]">
                   <span className="sr-only">Next step</span>
                 </TableHead>
+                {canManage ? (
+                  <TableHead className="w-12">
+                    <span className="sr-only">Revoke</span>
+                  </TableHead>
+                ) : null}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -110,6 +119,11 @@ export function ConnectorsPage() {
                     <TableCell className="text-right">
                       <NextStep agent={agent} state={state} code={code} now={now} />
                     </TableCell>
+                    {canManage ? (
+                      <TableCell className="text-right">
+                        {agent.status !== 'REVOKED' ? <RevokeAction name={agent.name} onClick={() => setRevoking(agent)} /> : null}
+                      </TableCell>
+                    ) : null}
                   </TableRow>
                 );
               })}
@@ -127,6 +141,7 @@ export function ConnectorsPage() {
       ) : null}
 
       <AddConnectorDialog open={adding} onOpenChange={setAdding} onCreated={code.show} />
+      {revoking ? <RevokeConnectorDialog agent={revoking} open onOpenChange={(open) => !open && setRevoking(null)} /> : null}
       <Dialog open={how} onOpenChange={setHow}>
         <DialogContent className="sm:max-w-[880px]">
           <DialogHeader>
@@ -196,5 +211,19 @@ function NextStep({ agent, state, code, now }: { agent: AgentResponse; state: Co
         Open
       </Link>
     </Button>
+  );
+}
+
+/** Removing a connector is revoking it (D-155): last in its row, red only on hover; the name read aloud says which. */
+function RevokeAction({ name, onClick }: { name: string; onClick: () => void }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button variant="ghost" size="icon" className="hover:text-destructive size-9" aria-label={`Revoke ${name}`} onClick={onClick}>
+          <BanIcon aria-hidden />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>Revoke connector</TooltipContent>
+    </Tooltip>
   );
 }

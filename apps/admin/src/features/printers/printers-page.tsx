@@ -1,7 +1,7 @@
 'use client';
 
 import type { PrinterResponse } from '@selfprint/api-contract';
-import { MapPinIcon, MapPinPlusIcon, PencilIcon, PlusIcon, PrinterIcon, QrCodeIcon, SearchIcon } from 'lucide-react';
+import { MapPinIcon, MapPinPlusIcon, PencilIcon, PlusIcon, PrinterIcon, QrCodeIcon, SearchIcon, Trash2Icon } from 'lucide-react';
 import Link from 'next/link';
 import { useState, type ReactNode } from 'react';
 import { ErrorAlert } from '@/components/app/error-alert';
@@ -22,6 +22,7 @@ import { LocationDialog } from '../locations/location-dialog';
 import { useLocations } from '../locations/use-locations';
 import { useCanManage, useShop } from '../shops/shop-context';
 import { AddPrinterDialog } from './add-printer-dialog';
+import { DeletePrinterDialog } from './delete-printer-dialog';
 import { EditPrinterDialog } from './edit-printer-dialog';
 import { LinkPrinterDialog } from './link-printer-dialog';
 import { PriceCell } from './price-cell';
@@ -194,8 +195,8 @@ export function PrintersPage() {
                 </Button>
               </p>
             ) : (
-              // Fixed widths for the switch and the three actions, so they never leave the screen; Status takes the rest.
-              <Table className={cn('table-fixed', showLocation ? 'min-w-[880px]' : 'min-w-[800px]')}>
+              // Fixed widths for the switch and the four actions, so they never leave the screen; Status takes the rest.
+              <Table className={cn('table-fixed', showLocation ? 'min-w-[920px]' : 'min-w-[840px]')}>
                 <TableHeader>
                   <TableRow>
                     <TableHead className={showLocation ? 'w-[19%]' : 'w-[23%]'}>Printer</TableHead>
@@ -204,7 +205,7 @@ export function PrintersPage() {
                     <TableHead className="w-[13%]">Prints to</TableHead>
                     <TableHead className="w-[15%]">Price per side</TableHead>
                     <TableHead className="w-[4.5rem]">On</TableHead>
-                    <TableHead className="w-[8.5rem]">
+                    <TableHead className="w-[11rem]">
                       <span className="sr-only">Actions</span>
                     </TableHead>
                   </TableRow>
@@ -238,7 +239,7 @@ function Empty({ icon, title, text, action }: { icon: ReactNode; title: string; 
   );
 }
 
-type RowDialog = 'test' | 'qr' | 'reissue' | 'prices' | 'edit' | 'link';
+type RowDialog = 'test' | 'qr' | 'reissue' | 'prices' | 'edit' | 'link' | 'delete';
 
 function PrinterRow({ printer, showLocation }: { printer: PrinterResponse; showLocation: boolean }) {
   const { tenantId } = useShop();
@@ -312,9 +313,15 @@ function PrinterRow({ printer, showLocation }: { printer: PrinterResponse; showL
             <QrCodeIcon aria-hidden />
           </RowAction>
           {canManage ? (
-            <RowAction label="Edit" name={printer.name} onClick={() => setDialog('edit')}>
-              <PencilIcon aria-hidden />
-            </RowAction>
+            <>
+              <RowAction label="Edit" name={printer.name} onClick={() => setDialog('edit')}>
+                <PencilIcon aria-hidden />
+              </RowAction>
+              {/* Last, and red only on hover; typing the name confirms it (D-155). */}
+              <RowAction label="Delete" name={printer.name} onClick={() => setDialog('delete')} destructive>
+                <Trash2Icon aria-hidden />
+              </RowAction>
+            </>
           ) : null}
         </div>
         <TestPageDialog printer={printer} power={power} open={dialog === 'test'} onOpenChange={openOnly('test')} />
@@ -323,17 +330,36 @@ function PrinterRow({ printer, showLocation }: { printer: PrinterResponse; showL
         <PricesDialog printer={printer} open={dialog === 'prices'} onOpenChange={openOnly('prices')} />
         <EditPrinterDialog printer={printer} open={dialog === 'edit'} onOpenChange={openOnly('edit')} />
         <LinkPrinterDialog printer={printer} open={dialog === 'link'} onOpenChange={openOnly('link')} />
+        <DeletePrinterDialog printer={printer} open={dialog === 'delete'} onOpenChange={openOnly('delete')} />
       </TableCell>
     </TableRow>
   );
 }
 
 /** One action of a row, as an icon with its name on hover; the name read aloud says which printer. */
-function RowAction({ label, name, onClick, children }: { label: string; name: string; onClick: () => void; children: ReactNode }) {
+function RowAction({
+  label,
+  name,
+  onClick,
+  destructive = false,
+  children,
+}: {
+  label: string;
+  name: string;
+  onClick: () => void;
+  destructive?: boolean;
+  children: ReactNode;
+}) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Button variant="ghost" size="icon" className="size-9" aria-label={`${label}: ${name}`} onClick={onClick}>
+        <Button
+          variant="ghost"
+          size="icon"
+          className={cn('size-9', destructive && 'hover:text-destructive')}
+          aria-label={`${label}: ${name}`}
+          onClick={onClick}
+        >
           {children}
         </Button>
       </TooltipTrigger>

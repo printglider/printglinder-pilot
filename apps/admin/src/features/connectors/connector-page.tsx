@@ -1,13 +1,10 @@
 'use client';
 
 import type { AgentResponse } from '@selfprint/api-contract';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { BanIcon, EllipsisIcon, KeyRoundIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
-import { toast } from 'sonner';
 import { Breadcrumbs } from '@/components/app/breadcrumbs';
-import { ConfirmDialog, ConsequenceList } from '@/components/app/confirm-dialog';
 import { DetailItem, DetailList } from '@/components/app/detail-list';
 import { ErrorAlert, ErrorLine } from '@/components/app/error-alert';
 import { PageSkeleton } from '@/components/app/loading';
@@ -17,27 +14,18 @@ import { StatusDot } from '@/components/app/status-dot';
 import { ConnectorGlyph } from '@/components/art/glyphs';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { useApi } from '@/lib/api/api-provider';
-import { ERROR_TEXT, errorText } from '@/lib/api/error-messages';
-import { queryKeys } from '@/lib/api/query-keys';
+import { ERROR_TEXT } from '@/lib/api/error-messages';
 import { countOf, formatDate, formatDateTime, formatTime } from '@/lib/format';
 import { connectorsPath, locationPath, printerPath } from '@/lib/routes';
 import { useNow } from '@/lib/use-now';
 import { printerReadiness } from '../printers/printer-rules';
 import { usePrinters } from '../printers/use-printers';
 import { useCanManage, useShop } from '../shops/shop-context';
-import {
-  connectorDetail,
-  connectorState,
-  newCodeWarning,
-  PAIRING_CODE_MINUTES,
-  pairingCodeError,
-  revokeConsequences,
-  revokeSummary,
-} from './connector-rules';
+import { connectorDetail, connectorState, newCodeWarning, PAIRING_CODE_MINUTES } from './connector-rules';
 import { DownloadMenu } from './download-menu';
 import { NewCodeButton, NewCodeConfirm, usePairingCode, type PairingCode } from './pairing-code-dialog';
 import { PrinterSearch } from './printer-search';
+import { RevokeConnectorDialog } from './revoke-connector-dialog';
 import { useAgents } from './use-agents';
 
 /** One connector. The API has no GET for a single one: it comes from the list, which is small and polled anyway. */
@@ -78,8 +66,6 @@ type ConnectorDialog = 'code' | 'revoke';
 function ConnectorView({ agent }: { agent: AgentResponse }) {
   const { tenantId } = useShop();
   const canManage = useCanManage();
-  const api = useApi();
-  const queryClient = useQueryClient();
   const now = useNow(30_000);
   const code = usePairingCode();
   const [dialog, setDialog] = useState<ConnectorDialog | null>(null);
@@ -87,19 +73,6 @@ function ConnectorView({ agent }: { agent: AgentResponse }) {
   const warning = newCodeWarning(agent, now);
   const paired = agent.status === 'PAIRED';
   const openOnly = (which: ConnectorDialog) => (open: boolean) => setDialog((current) => (open ? which : current === which ? null : current));
-
-  const revoke = useMutation({
-    mutationFn: () => api('revokeAgent', { params: { tenantId, agentId: agent.id } }),
-    onSuccess: async (result) => {
-      toast.success(revokeSummary(result));
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.agents(tenantId) }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.printers(tenantId) }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.attention(tenantId) }),
-      ]);
-    },
-    onError: (error) => toast.error(errorText(error, pairingCodeError)),
-  });
 
   return (
     <>
@@ -169,19 +142,7 @@ function ConnectorView({ agent }: { agent: AgentResponse }) {
       {paired ? <PrinterSearch agent={agent} /> : null}
 
       {warning ? <NewCodeConfirm agent={agent} code={code} warning={warning} open={dialog === 'code'} onOpenChange={openOnly('code')} /> : null}
-      <ConfirmDialog
-        open={dialog === 'revoke'}
-        onOpenChange={openOnly('revoke')}
-        title={`Revoke ${agent.name}?`}
-        description="It stops working for good. This can't be undone."
-        confirmLabel="Revoke connector"
-        destructive
-        // A paired one leaves printers and orders behind: its name is typed to confirm.
-        {...(paired ? { requireText: agent.name } : {})}
-        onConfirm={() => revoke.mutateAsync()}
-      >
-        <ConsequenceList items={revokeConsequences(agent)} />
-      </ConfirmDialog>
+      <RevokeConnectorDialog agent={agent} open={dialog === 'revoke'} onOpenChange={openOnly('revoke')} />
       {code.dialog}
     </>
   );

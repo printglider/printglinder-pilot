@@ -363,13 +363,26 @@ export function testPageChoices(printer: Pick<PrinterResponse, 'prices'>): TestP
  * Why the test page can't be printed now, or null. It is printed like a customer order, so it needs the same: the
  * printer enabled, linked, online without errors, and a price. The API still decides; this says what to fix first.
  */
-export function testPageBlocker(printer: Pick<PrinterResponse, 'linked' | 'enabled' | 'status' | 'prices'>): string | null {
+export function testPageBlocker(printer: Pick<PrinterResponse, 'linked' | 'enabled' | 'status' | 'statusReasons' | 'prices'>): string | null {
   if (!printer.enabled) return 'The printer is off. Turn it on first.';
   if (!printer.linked) return 'Link it to the real printer on your network first.';
-  if (printer.status === 'ERROR') return 'The printer reports a problem. Fix it and try again.';
-  if (printer.status !== 'ONLINE') return "The printer is offline. Check that it's on, and that the shop's PC with the connector is on.";
+  // What the printer or the API reports says what to fix (D-155): out of paper, a door open, the PC off.
+  const reasons = statusReasonsText(printer.statusReasons);
+  if (printer.status === 'ERROR') return `${reasons ?? 'The printer reports a problem.'} Fix it and try again.`;
+  if (printer.status !== 'ONLINE') {
+    return reasons ? `The printer is offline. ${reasons}` : "The printer is offline. Check that it's on, and that the shop's PC with the connector is on.";
+  }
   if (printer.prices.length === 0) return 'Add a price first: the test page is printed like a customer order.';
   return null;
+}
+
+/**
+ * What a printer that can print still reports (toner low, paper low), said before a test page (D-155): it may
+ * explain a pale page or one that never comes out. Null when there is nothing, or when something blocks the test.
+ */
+export function testPageWarning(printer: Pick<PrinterResponse, 'linked' | 'enabled' | 'status' | 'statusReasons' | 'prices'>): string | null {
+  if (testPageBlocker(printer) !== null) return null;
+  return statusReasonsText(printer.statusReasons) ?? null;
 }
 
 /** What the test page says when the API refuses a step: the refusals a shop can fix in plain words, any other as is. */

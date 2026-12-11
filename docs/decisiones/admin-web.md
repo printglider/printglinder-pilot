@@ -232,7 +232,7 @@ Cómo arrancarlo: con el backend de Docker en marcha (`AGENTS.md` §4), `pnpm --
 - **Concepto:** **una regla, un sitio.** Si cada pantalla decidiera por su cuenta qué es "lista", tarde o temprano dirían cosas distintas.
 
 ### D-151 · Conectores y ubicaciones: un código nuevo solo pregunta si corta algo, y revocar pide el nombre
-- **Estado:** Reemplazada por D-152 en dónde están las ubicaciones: tienen su pestaña, Locations, y sus ficheros pasan a `src/features/locations/`. Lo demás sigue igual.
+- **Estado:** Reemplazada por D-152 en dónde están las ubicaciones: tienen su pestaña, Locations, y sus ficheros pasan a `src/features/locations/`. Y por D-155 en cómo se borra: los borrados que el contrato aún no tiene pasan por `pending-delete.ts`, que mira primero si el contrato tiene la ruta. Lo demás sigue igual.
 - **Qué:**
   - **lista de conectores:**
     - es una tabla con el estado de cada uno: "Seen 3 minutes ago", o hasta qué hora vale su código;
@@ -358,6 +358,41 @@ Cómo arrancarlo: con el backend de Docker en marcha (`AGENTS.md` §4), `pnpm --
   - si algún día se añade un icono para la pantalla de inicio del móvil, ese sí necesita fondo, porque el sistema lo recorta en un cuadrado. Hoy el admin no tiene ninguno.
 - **Concepto:** **la marca, sin marco.** Un logo que se reconoce por su forma no necesita un recuadro que lo sostenga.
 
+### D-155 · Borrar a la vista, y lo que dice la impresora, en la prueba y en el pedido
+- **Qué:**
+  - **decisión del fundador (10 dic 2026):** borrar impresoras, ubicaciones y conectores con un botón a la vista, y usar los estados de la impresora en todo el panel;
+  - **ubicaciones:** "Delete" en la cabecera de cada ubicación, primero y en gris, rojo al pasar el ratón, lejos de "Add printer". Sigue también al pie del formulario de editar. Pide escribir el nombre;
+  - **impresoras:**
+    - una papelera al final de cada fila de Printers, roja solo al pasar el ratón, y "Delete printer…" en el menú de la página de la impresora. Tras borrarla, esa página vuelve a Printers;
+    - pide escribir el nombre y dice antes lo que pasa: la pegatina deja de funcionar, el conector deja de mandarle pedidos y los pedidos pasados siguen en History;
+  - **conectores:** quitar un conector es revocarlo (D-118), la única forma que tiene la API. El botón de revocar sale también al final de cada fila de Connectors, no solo en el menú de su página, con la misma confirmación (`RevokeConnectorDialog`). Un conector revocado sigue en la lista, al final y marcado "Revoked";
+  - **las rutas que faltan:** el core no tiene `DELETE` de ubicaciones ni de impresoras (pedidas al tech lead). Los dos borrados pasan por un solo sitio, `pending-delete.ts`, fuera del contrato a propósito:
+    - mientras el contrato no tenga la ruta (`contractHasDelete`), el diálogo lo dice al abrirse ("todavía no está disponible") y explica lo que hará, sin llamar a la API. La API solo deja al navegador usar los métodos del contrato (CORS, D-124), así que el navegador bloquearía la llamada;
+    - cuando el contrato la tenga, el botón llama sin más cambios. Un 404 `NOT_FOUND` o un 405 (una API desplegada antes que su contrato) dice "todavía no está disponible", y un 404 con el código propio de la ruta (`LOCATION_NOT_FOUND`, `PRINTER_NOT_FOUND`), que ya estaba borrada. Un 409 dice qué la usa todavía y qué hacer primero, y un 403, que solo puede el dueño;
+  - **los estados que ya llegan:**
+    - la prueba dice antes de imprimir lo que informa una impresora que puede imprimir ("The printer says: toner is low"). Si algo la bloquea, dice qué: "out of paper", o que el PC del conector no responde;
+    - si la prueba no sale, dice por qué con las palabras de la página del pedido (`orderProblem`): qué dijo la impresora y cuántas caras salieron. Lo lee del pedido en la vista del admin (`getAdminOrder`);
+    - la página del pedido muestra en palabras el error de cada intento, con el código de la impresora debajo para quien la repare.
+- **Dónde:**
+  - `src/lib/api/pending-delete.ts` y `src/components/app/pending-delete-dialog.tsx`;
+  - `src/features/locations/`: `location-dialog.tsx`, `locations-page.tsx`;
+  - `src/features/printers/`: `delete-printer-dialog.tsx`, `printers-page.tsx`, `printer-page.tsx`, `printer-rules.ts`, `test-page.ts`, `test-page-dialog.tsx`;
+  - `src/features/connectors/`: `revoke-connector-dialog.tsx`, `connector-page.tsx`, `connectors-page.tsx`;
+  - `src/features/orders/order-page.tsx`.
+- **Por qué:**
+  - borrar una ubicación estaba al pie del formulario de editar, y una impresora no se podía borrar;
+  - el borrado de ubicaciones de D-151 nunca llegaba a la API: el navegador cortaba el `DELETE` (CORS) y el panel respondía que la ubicación aún tenía impresoras o conectores. Se vio en la demo;
+  - los avisos de la impresora solo se veían en la columna de estado. En la prueba, donde el dueño comprueba si la impresora funciona, no salían, y un fallo mostraba el estado interno del pedido ("NEEDS_ATTENTION").
+- **Objetivo:** que el dueño quite lo que sobra desde donde lo ve, sin borrar nada por un clic de más, y que sepa por qué una impresora no imprime sin llamar a nadie.
+- **Alternativa descartada:**
+  - **borrar desde un menú "…" en la lista:** el fundador lo quiere a la vista;
+  - **un `fetch` en cada diálogo de borrar:** repetía en dos sitios la excepción al cliente tipado (D-136);
+  - **mostrar ya los niveles de tóner, tinta y papel:** el protocolo no los manda (`PrinterState` solo trae el estado y los avisos). Se piden al tech lead, con dónde los usaría el panel: la lista, la página de la impresora, Overview, la prueba, al añadir una impresora y History.
+- **Si cambia el requisito:**
+  - cuando el contrato tenga `deleteLocation` y `deletePrinter`, el botón empieza a llamar solo, y un test de `pending-delete.test.ts` falla para recordar el paso siguiente: llevar cada borrado a `api()` y a sus códigos de error. Cuando no quede ninguno, el archivo se borra;
+  - si se decide que un conector revocado desaparezca de la lista, basta con filtrarlo en `connectorsForList`.
+- **Concepto:** **quitar sin miedo, entender sin preguntar.** Borrar está a la vista, pero pide el nombre. Lo que la impresora dice llega en palabras allí donde se mira.
+
 ## Pendientes
 
 | Tema | Quién decide | Dónde impacta |
@@ -367,6 +402,7 @@ Cómo arrancarlo: con el backend de Docker en marcha (`AGENTS.md` §4), `pnpm --
 | CSP completa con *nonces* y `Strict-Transport-Security` al desplegar | Architect + vibe coder | `next.config.ts` (D-145) |
 | Tests de las pantallas en un navegador (Playwright o similar) contra el backend de Docker | Tech lead + vibe coder | `apps/admin` |
 | Marca del panel: logo, colores y plantilla de la pegatina del QR | Tech lead (negocio) | `globals.css`, `glyphs.tsx` (`BrandPlane`), `qr-sticker.tsx` (D-143, D-149, D-154) |
-| Ruta para borrar una ubicación (`DELETE …/locations/:id`) y qué pasa con sus impresoras y conectores | Tech lead | API del admin, contrato, `location-dialog.tsx` (D-151) |
+| Rutas para borrar una ubicación y una impresora (`DELETE …/locations/:id`, `DELETE …/printers/:id`): qué pasa con sus impresoras, conectores y pedidos | Tech lead | API del admin, contrato, `pending-delete.ts` (D-151, D-155) |
+| Niveles de tóner, tinta y tambor, bandejas y papel cargado, mensaje y contadores de la impresora: `PrinterState` solo trae el estado y los avisos | Tech lead | `PROTOCOL.md`, contrato (`PrinterResponse`), conector, `src/features/printers/` (D-155) |
 | Ilustraciones del panel generadas con Meshy: si se usan y con qué cuenta | Fundador | `src/components/art/` (D-149) |
 | Impresoras sin IPP (puerto 9100, LPD, colas de Windows o CUPS): el contrato y el protocolo solo aceptan `ipp://` e `ipps://` (§8) | Tech lead | `PROTOCOL.md` §8, contrato (`ippUri`, `ProbeTarget`), conector (D-153) |

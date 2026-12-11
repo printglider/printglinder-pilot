@@ -1,7 +1,7 @@
 'use client';
 
 import type { AgentResponse, LocationResponse, PrinterResponse } from '@selfprint/api-contract';
-import { MapPinIcon, MapPinPlusIcon, PencilIcon, PlusIcon } from 'lucide-react';
+import { MapPinIcon, MapPinPlusIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import { ErrorAlert } from '@/components/app/error-alert';
@@ -29,7 +29,7 @@ import { useLocations } from './use-locations';
 /**
  * Locations (D-152): one flat section per place with printers, with its address and time zone, the connector there
  * and the one thing it needs (set up, paired, turned on), and its printers. Locations are added, edited and deleted
- * here, and a printer is added to one from its section. Every printer's options are on the Printers page.
+ * here (D-155), and a printer is added to one from its section. Every printer's options are on the Printers page.
  */
 export function LocationsPage() {
   const { tenantId } = useShop();
@@ -83,6 +83,7 @@ export function LocationsPage() {
                 agents={agents.data ?? null}
                 now={now}
                 onEdit={() => setEditing(location)}
+                onDelete={() => setDeleting(location)}
                 onAddPrinter={() => setAddingTo(location.id)}
               />
             ))}
@@ -127,6 +128,7 @@ function LocationSection({
   agents,
   now,
   onEdit,
+  onDelete,
   onAddPrinter,
 }: {
   location: LocationResponse;
@@ -135,6 +137,7 @@ function LocationSection({
   agents: readonly AgentResponse[] | null;
   now: number;
   onEdit: () => void;
+  onDelete: () => void;
   onAddPrinter: () => void;
 }) {
   const { tenantId } = useShop();
@@ -157,6 +160,15 @@ function LocationSection({
         <OwnerOnly>
           {(allowed) => (
             <span className="flex gap-2">
+              {/* First and quiet, away from the everyday buttons; typing the name confirms it (D-155). */}
+              <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive"
+                disabled={!allowed}
+                onClick={onDelete}
+                aria-label={`Delete ${location.name}`}
+              >
+                <Trash2Icon aria-hidden />
+                Delete
+              </Button>
               <Button variant="ghost" size="sm" disabled={!allowed} onClick={onEdit}>
                 <PencilIcon aria-hidden />
                 Edit

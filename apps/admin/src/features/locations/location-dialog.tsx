@@ -6,8 +6,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Trash2Icon } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
-import { ConfirmDialog } from '@/components/app/confirm-dialog';
 import { SelectField, TextField } from '@/components/app/form-fields';
+import { PendingDeleteDialog } from '@/components/app/pending-delete-dialog';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Form } from '@/components/ui/form';
@@ -15,8 +15,6 @@ import { useApi } from '@/lib/api/api-provider';
 import { isApiRequestError } from '@/lib/api/client';
 import { errorText } from '@/lib/api/error-messages';
 import { queryKeys } from '@/lib/api/query-keys';
-import { useAdminSession } from '@/lib/auth';
-import { API_URL } from '@/lib/config';
 import { FORM_ZOD_OPTIONS, markServerIssues, pickDirty } from '@/lib/forms';
 import { timeZoneOptions } from '@/lib/time-zones';
 import { useShop } from '../shops/shop-context';
@@ -147,50 +145,20 @@ function LocationForm({
   );
 }
 
-/** Thrown when the API has no DELETE for locations yet: the dialog says it is coming. */
-class NotAvailableYet extends Error {}
-
-/**
- * Pilot: delete a location after typing its name. The core has no delete endpoint yet (asked to the tech lead): the
- * call is DELETE /admin/tenants/:tenantId/locations/:locationId, and until it exists the dialog says so.
- */
+/** Delete a location after typing its name (D-155). The core has no route for it yet: asked to the tech lead. */
 export function DeleteLocationDialog({ location, open, onOpenChange }: { location: LocationResponse; open: boolean; onOpenChange: (open: boolean) => void }) {
   const { tenantId } = useShop();
-  const { getToken } = useAdminSession();
-  const queryClient = useQueryClient();
-
-  const remove = useMutation({
-    mutationFn: async () => {
-      const token = await getToken();
-      const res = await fetch(`${API_URL}/admin/tenants/${encodeURIComponent(tenantId)}/locations/${encodeURIComponent(location.id)}`, {
-        method: 'DELETE',
-        headers: token ? { authorization: `Bearer ${token}` } : {},
-      });
-      if (res.status === 404 || res.status === 405) throw new NotAvailableYet();
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: queryKeys.locations(tenantId) });
-      toast.success(`${location.name} was deleted.`);
-    },
-    onError: (error) =>
-      toast.error(
-        error instanceof NotAvailableYet
-          ? "Deleting locations isn't available yet. It's coming soon."
-          : "This location couldn't be deleted. Move or remove its printers and connectors first, then try again.",
-      ),
-  });
-
   return (
-    <ConfirmDialog
+    <PendingDeleteDialog
+      kind="location"
+      params={{ tenantId, locationId: location.id }}
+      name={location.name}
+      description="It leaves your shop for good. This can't be undone."
+      consequences={['Its printers and its connector stop working there.', 'Past orders stay in History.']}
+      busyText="Move or delete its printers and its connector first, then try again."
+      invalidate={[queryKeys.locations(tenantId), queryKeys.printers(tenantId), queryKeys.agents(tenantId), queryKeys.attention(tenantId)]}
       open={open}
       onOpenChange={onOpenChange}
-      title={`Delete ${location.name}?`}
-      description="This removes the location from your shop. Its printers and connectors stop working there. This can't be undone."
-      confirmLabel="Delete location"
-      destructive
-      requireText={location.name}
-      onConfirm={() => remove.mutateAsync()}
     />
   );
 }

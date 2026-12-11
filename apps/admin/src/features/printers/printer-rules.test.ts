@@ -24,6 +24,7 @@ import {
   testPageBlocker,
   testPageChoices,
   testPageFailureText,
+  testPageWarning,
   typedPrinter,
   waitingForFirstReport,
 } from './printer-rules';
@@ -85,7 +86,7 @@ describe('printer errors', () => {
 
 describe('test page', () => {
   const price = (paperSize: 'LETTER' | 'LEGAL' | 'TABLOID', colorMode: 'BW' | 'COLOR') => ({ paperSize, colorMode, perImpressionCents: 15 });
-  const ready = { linked: true, enabled: true, status: 'ONLINE' as const, prices: [price('LETTER', 'BW')] };
+  const ready = { linked: true, enabled: true, status: 'ONLINE' as const, statusReasons: [] as string[], prices: [price('LETTER', 'BW')] };
 
   it('offers only the paper sizes and colors with a price, Letter and black and white first', () => {
     const prices = [price('TABLOID', 'COLOR'), price('LETTER', 'COLOR'), price('LETTER', 'BW')];
@@ -107,6 +108,23 @@ describe('test page', () => {
     expect(testPageBlocker({ ...ready, status: 'ERROR' })).toMatch(/problem/);
     expect(testPageBlocker({ ...ready, status: 'OFFLINE', prices: [] })).toMatch(/offline/);
     expect(testPageBlocker({ ...ready, prices: [] })).toMatch(/Add a price first/);
+  });
+
+  it("says what the printer reports when that's what stops it (D-155)", () => {
+    expect(testPageBlocker({ ...ready, status: 'ERROR', statusReasons: ['media-empty-error'] })).toBe('The printer says: out of paper. Fix it and try again.');
+    expect(testPageBlocker({ ...ready, status: 'OFFLINE', statusReasons: ['agent-silent'] })).toBe(
+      "The printer is offline. Its connector stopped reporting: the shop's PC may be off or without internet.",
+    );
+    expect(testPageBlocker({ ...ready, status: 'ERROR', statusReasons: ['none'] })).toBe('The printer reports a problem. Fix it and try again.');
+  });
+
+  it('warns before printing about what a printer that can print reports, and only then', () => {
+    expect(testPageWarning({ ...ready, statusReasons: ['toner-low-report'] })).toBe('The printer says: toner is low.');
+    expect(testPageWarning(ready)).toBeNull();
+    expect(testPageWarning({ ...ready, statusReasons: ['none'] })).toBeNull();
+    // Something blocks the test: the blocker says it, not a warning.
+    expect(testPageWarning({ ...ready, status: 'ERROR', statusReasons: ['media-jam-error'] })).toBeNull();
+    expect(testPageWarning({ ...ready, prices: [], statusReasons: ['toner-low'] })).toBeNull();
   });
 
   it('puts the refusals a shop can fix in plain words, and keeps any other as the API said it', () => {
