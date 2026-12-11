@@ -6,6 +6,7 @@ import {
   availableResolutions,
   decisionText,
   getOrderError,
+  jobErrorCode,
   jobErrorText,
   latestJob,
   orderProblem,
@@ -124,10 +125,18 @@ describe('what went wrong, in plain words', () => {
     expect(orderProblem(base)).toBe('It never reached Front desk.');
   });
 
-  it("shows a printer's own code as it comes when it isn't a common one", () => {
+  it("names a printer's own code as a code when it isn't a common one, and never repeats other text (D-156)", () => {
     expect(jobErrorText('AGENT_REVOKED')).toBe('Its connector was revoked before it finished.');
-    expect(jobErrorText('job-hold-until-specified')).toBe('The printer says: job-hold-until-specified.');
-    expect(jobErrorText('toString')).toBe('The printer says: toString.');
+    expect(jobErrorText('job-hold-until-specified')).toBe("The printer sends a code PrintGlider doesn't recognize: job-hold-until-specified.");
+    expect(jobErrorText('toString')).toBe("The printer sends a code PrintGlider doesn't recognize: toString.");
+    expect(jobErrorText('Printer locked: call 555-0199')).toBe("The printer sends something PrintGlider can't read.");
+  });
+
+  it("shows the code under the words only when they don't name it and it looks like a code", () => {
+    expect(jobErrorCode('PRINTER_OFFLINE')).toBe('PRINTER_OFFLINE');
+    expect(jobErrorCode('media-jam')).toBe('media-jam');
+    expect(jobErrorCode('job-hold-until-specified')).toBeNull();
+    expect(jobErrorCode('Printer locked: call 555-0199')).toBeNull();
   });
 });
 

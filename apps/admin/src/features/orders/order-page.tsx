@@ -18,7 +18,7 @@ import { JOB_STATE_TONE, ORDER_STATUS_TONE, PAYMENT_STATUS_TONE } from '@/lib/st
 import { useShop } from '../shops/shop-context';
 import { useMe } from '../shops/use-me';
 import { OrderDecision } from './order-decision';
-import { actorLabel, availableResolutions, getOrderError, jobErrorText, moneyHeld, orderProblem } from './resolution';
+import { actorLabel, availableResolutions, getOrderError, jobErrorCode, jobErrorText, moneyHeld, orderProblem } from './resolution';
 import { useAdminOrder } from './use-order';
 
 /** One order: what went wrong and the decision, then its money, its print attempts and its history (D-113). */
@@ -158,15 +158,7 @@ function Jobs({ order }: { order: AdminOrderResponse }) {
                   {job.impressionsCompleted ?? '?'} of {job.expectedImpressions}
                 </TableCell>
                 <TableCell className="whitespace-normal">
-                  {/* In words (D-155); the printer's own code stays under it, for whoever services the printer. */}
-                  {job.errorCode ? (
-                    <span className="grid gap-0.5">
-                      <span>{jobErrorText(job.errorCode)}</span>
-                      <span className="text-muted-foreground font-mono text-xs">{job.errorCode}</span>
-                    </span>
-                  ) : (
-                    <span className="text-muted-foreground">—</span>
-                  )}
+                  <JobError code={job.errorCode} />
                 </TableCell>
                 <TableCell className="text-muted-foreground text-right">{formatDateTime(job.dispatchedAt)}</TableCell>
               </TableRow>
@@ -207,5 +199,20 @@ function History({ order }: { order: AdminOrderResponse }) {
         </TableBody>
       </Table>
     </Section>
+  );
+}
+
+/**
+ * What the printer said on one attempt: in words (D-155), with its code under them for whoever services the printer,
+ * when the words don't already name it and it looks like a code (D-156).
+ */
+function JobError({ code }: { readonly code: string | null }) {
+  if (!code) return <span className="text-muted-foreground">—</span>;
+  const shownCode = jobErrorCode(code);
+  return (
+    <span className="grid gap-0.5">
+      <span>{jobErrorText(code)}</span>
+      {shownCode ? <span className="text-muted-foreground font-mono text-xs">{shownCode}</span> : null}
+    </span>
   );
 }

@@ -2,7 +2,7 @@ import type { AdminOrderResponse, ResolutionAction } from '@selfprint/api-contra
 import type { ApiErrorCode } from '@/lib/api/client';
 import { commonErrorMessage, ERROR_TEXT, type ErrorText } from '@/lib/api/error-messages';
 import { formatCents } from '@/lib/format';
-import { printerSays } from '@/lib/ipp-reasons';
+import { printableCode, printerSays } from '@/lib/ipp-reasons';
 
 /**
  * Which decisions the screen offers for an order (D-113). The API decides for real; this only avoids buttons that
@@ -56,6 +56,15 @@ const JOB_ERROR_TEXT: Readonly<Record<string, string>> = {
 
 export function jobErrorText(code: string): string {
   return Object.hasOwn(JOB_ERROR_TEXT, code) ? (JOB_ERROR_TEXT[code] ?? printerSays([code])) : printerSays([code]);
+}
+
+/**
+ * The code shown under the words on the order page, for whoever services the printer (D-155). Null when the words
+ * already name it, or when it doesn't look like a code (D-156).
+ */
+export function jobErrorCode(code: string): string | null {
+  const printable = printableCode(code);
+  return printable !== null && !jobErrorText(code).includes(printable) ? printable : null;
 }
 
 /** What went wrong with an order that waits for a decision, in one or two sentences. */

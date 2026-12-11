@@ -47,6 +47,8 @@ export type PendingDeleteResult =
 export interface PendingDeleteOptions {
   /** The login's bearer token, asked on every call like the API client does (D-137). */
   readonly getToken: () => Promise<string | null>;
+  /** Called on a 401, as the API client does: the login is gone or expired (D-156). */
+  readonly onUnauthorized?: () => void;
   readonly baseUrl?: string;
   readonly fetch?: typeof fetch;
 }
@@ -69,12 +71,14 @@ export async function pendingDelete<K extends PendingDeleteKind>(
     return { outcome: 'refused', status: 0, code: null };
   }
   if (response.ok) return { outcome: 'deleted' };
+  if (response.status === 401) options.onUnauthorized?.();
 
   const parsed = ApiError.safeParse(await response.json().catch(() => null));
   const code = parsed.success ? parsed.data.code : null;
   // The core answers a route it doesn't have with 404 NOT_FOUND (GENERIC_ERROR_CODES); 405 if something in between
-  // knows the path for other methods only. A 404 with the route's own code is a real answer: it's already gone.
+  // knows the path for other methods only. A 404 with the route's own code is a real answer: it's already gone. A 404
+  // with neither code may not come from the core at all, so it is refused like any other answer (D-156).
   if (response.status === 404 && code === GONE_CODES[kind]) return { outcome: 'already-gone' };
-  if (response.status === 405 || (response.status === 404 && (code === null || code === 'NOT_FOUND'))) return { outcome: 'not-available-yet' };
+  if (response.status === 405 || (response.status === 404 && code === 'NOT_FOUND')) return { outcome: 'not-available-yet' };
   return { outcome: 'refused', status: response.status, code };
 }

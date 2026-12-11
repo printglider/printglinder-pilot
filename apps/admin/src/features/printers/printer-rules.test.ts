@@ -57,8 +57,12 @@ describe('statusReasonsText', () => {
     expect(statusReasonsText(['agent-silent', 'media-jam'])).toMatch(/stopped reporting.*The printer says: paper jam\.$/);
   });
 
-  it('a reason named like an Object property is still a printer reason', () => {
-    expect(statusReasonsText(['constructor'])).toBe('The printer says: constructor.');
+  it('a reason named like an Object property is still a printer reason, named as a code', () => {
+    expect(statusReasonsText(['constructor'])).toBe("The printer sends a code PrintGlider doesn't recognize: constructor.");
+  });
+
+  it("never puts the printer's own text in the panel's words (D-156)", () => {
+    expect(statusReasonsText(['agent-silent', 'Call 555-0199 to fix it'])).toMatch(/stopped reporting.*The printer sends something PrintGlider can't read\.$/);
   });
 });
 

@@ -14,8 +14,13 @@ function deletePrinter(response: Response | Error, token: string | null = 'fake-
     if (response instanceof Error) throw response;
     return response;
   });
-  const result = pendingDelete('printer', { tenantId: TENANT, printerId: PRINTER }, { baseUrl: 'http://api.test', getToken: async () => token, fetch });
-  return { result, fetch };
+  const onUnauthorized = vi.fn();
+  const result = pendingDelete(
+    'printer',
+    { tenantId: TENANT, printerId: PRINTER },
+    { baseUrl: 'http://api.test', getToken: async () => token, onUnauthorized, fetch },
+  );
+  return { result, fetch, onUnauthorized };
 }
 
 describe('pendingDelete', () => {
@@ -36,10 +41,14 @@ describe('pendingDelete', () => {
     expect(new Headers(init?.headers).has('authorization')).toBe(false);
   });
 
-  it('reads a missing route as not available yet: 404 NOT_FOUND, a 404 without a code, or 405', async () => {
+  it("reads a missing route as not available yet: the core's 404 NOT_FOUND, or 405", async () => {
     expect(await deletePrinter(answer(404, { code: 'NOT_FOUND', message: 'Cannot DELETE' })).result).toEqual({ outcome: 'not-available-yet' });
-    expect(await deletePrinter(answer(404, '<html>Not found</html>')).result).toEqual({ outcome: 'not-available-yet' });
     expect(await deletePrinter(answer(405)).result).toEqual({ outcome: 'not-available-yet' });
+  });
+
+  it("refuses a 404 without the core's code: it may not come from the core (D-156)", async () => {
+    expect(await deletePrinter(answer(404, '<html>Not found</html>')).result).toEqual({ outcome: 'refused', status: 404, code: null });
+    expect(await deletePrinter(answer(404)).result).toEqual({ outcome: 'refused', status: 404, code: null });
   });
 
   it("reads the route's own 404 as already gone, not as a missing route", async () => {
@@ -56,6 +65,15 @@ describe('pendingDelete', () => {
     });
     expect(await deletePrinter(answer(403, { code: 'OWNER_ONLY', message: 'x' })).result).toEqual({ outcome: 'refused', status: 403, code: 'OWNER_ONLY' });
     expect(await deletePrinter(answer(500, 'oops')).result).toEqual({ outcome: 'refused', status: 500, code: null });
+  });
+
+  it('signs out on a 401, as the API client does, and only then', async () => {
+    const expired = deletePrinter(answer(401));
+    expect(await expired.result).toEqual({ outcome: 'refused', status: 401, code: null });
+    expect(expired.onUnauthorized).toHaveBeenCalledOnce();
+    const forbidden = deletePrinter(answer(403, { code: 'FORBIDDEN', message: 'x' }));
+    await forbidden.result;
+    expect(forbidden.onUnauthorized).not.toHaveBeenCalled();
   });
 
   it('says status 0 when no answer arrived', async () => {

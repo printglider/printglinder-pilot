@@ -196,7 +196,7 @@ Cómo arrancarlo: con el backend de Docker en marcha (`AGENTS.md` §4), `pnpm --
 - **Concepto:** **la jerarquía la da la estructura, no el adorno.** Una hoja con títulos, líneas y estados claros se lee mejor que muchas cajas iguales.
 
 ### D-150 · Impresoras: «lista» solo con precios, encender y apagar con deshacer, y añadirlas desde la red
-- **Estado:** Reemplazada por D-152 en la lista (ya no se agrupa por ubicación ni lleva menú: cada fila tiene todas sus acciones) y por D-153 en cómo se añade y se vincula una impresora (cuatro maneras y los pasos siguientes en el mismo diálogo; `device-picker.tsx` ya no existe). La regla de estado, el interruptor y la ficha siguen igual.
+- **Estado:** Reemplazada por D-152 en la lista (ya no se agrupa por ubicación ni lleva menú: cada fila tiene todas sus acciones) y por D-153 en cómo se añade y se vincula una impresora (cuatro maneras y los pasos siguientes en el mismo diálogo; `device-picker.tsx` ya no existe). La regla de estado, el interruptor y la ficha siguen igual. Y por D-156 en los motivos que el panel no conoce: salen como código, y solo si lo parecen.
 - **Qué:**
   - **una sola regla de estado** para todo el panel (`printerReadiness`). Una impresora puede estar apagada, sin vincular, con un problema, sin conexión, sin precios o lista. Solo `Ready` cuenta como lista para los clientes: encendida, vinculada, en línea y con al menos un precio. Sustituye a los dos distintivos de D-146;
   - **los motivos, en palabras.** Los de la API siguen como en D-146 (`statusReasonsText`). Los de IPP más comunes también se traducen ahora (`lib/ipp-reasons.ts`: "The printer says: out of paper."). Uno que no está en la lista se muestra tal cual;
@@ -359,6 +359,7 @@ Cómo arrancarlo: con el backend de Docker en marcha (`AGENTS.md` §4), `pnpm --
 - **Concepto:** **la marca, sin marco.** Un logo que se reconoce por su forma no necesita un recuadro que lo sostenga.
 
 ### D-155 · Borrar a la vista, y lo que dice la impresora, en la prueba y en el pedido
+- **Estado:** Afinada por D-156: lo que manda la impresora y el panel no conoce sale como código, y solo si lo parece; y borrar cierra la sesión con un 401. Lo demás sigue igual.
 - **Qué:**
   - **decisión del fundador (10 dic 2026):** borrar impresoras, ubicaciones y conectores con un botón a la vista, y usar los estados de la impresora en todo el panel;
   - **ubicaciones:** "Delete" en la cabecera de cada ubicación, primero y en gris, rojo al pasar el ratón, lejos de "Add printer". Sigue también al pie del formulario de editar. Pide escribir el nombre;
@@ -393,6 +394,32 @@ Cómo arrancarlo: con el backend de Docker en marcha (`AGENTS.md` §4), `pnpm --
   - si se decide que un conector revocado desaparezca de la lista, basta con filtrarlo en `connectorsForList`.
 - **Concepto:** **quitar sin miedo, entender sin preguntar.** Borrar está a la vista, pero pide el nombre. Lo que la impresora dice llega en palabras allí donde se mira.
 
+### D-156 · Lo que manda la impresora se enseña como código, nunca con la voz del panel; y borrar cierra la sesión con un 401
+- **Qué:**
+  - **revisión de seguridad automática (11 dic 2026)** de lo subido con D-155. De sus dos avisos, uno tenía razón entera y otro a medias;
+  - **los textos de la impresora:** los `statusReasons` de una impresora y el `errorCode` de un trabajo llegan del conector como texto libre (`messages.ts`: `z.string()`, sin formato ni largo), y la API los guarda tal cual. Un motivo que el panel no conocía entraba en sus propias frases ("The printer says: … Fix it and try again."). React lo escapa, así que no se puede inyectar código. Pero quien tuviera el token de un conector, o un aparato de la red de la tienda si el conector deja pasar el texto, podía hacer que el panel dijera cualquier cosa con su voz, como un teléfono de soporte falso. Ahora (`lib/ipp-reasons.ts`):
+    - los motivos comunes siguen en palabras, cada uno una sola vez;
+    - uno que el panel no conoce va después, nombrado como código ("The printer sends a code PrintGlider doesn't recognize: spool-area-full."), para que la tienda lo busque en el manual (D-146). Se nombran tres como mucho y el resto se cuenta;
+    - solo se repite lo que parece un código (`printableCode`): letras, cifras, `.`, `_` y `-`, empezando por letra y hasta 64 caracteres, como las palabras clave de IPP (RFC 8011 §5.1.4) y los códigos del conector. Lo demás no se repite: "The printer sends something PrintGlider can't read.";
+    - en la página del pedido, el código bajo las palabras sale solo si parece un código y las palabras no lo nombran ya (`jobErrorCode`);
+  - **borrar** (`pending-delete.ts`):
+    - un 401 cierra la sesión, como en el cliente tipado (`onUnauthorized`), y avisa con el texto común ("Your session has ended. Sign in again.");
+    - un 404 sin el código del core (`NOT_FOUND`) ni el de la ruta ya no se lee como «todavía no está disponible». Puede no venir del core (un proxy), así que se trata como cualquier otro rechazo;
+    - el resto del aviso no se adopta. El 404 `NOT_FOUND` es la respuesta del core a una ruta que no tiene (`api-error.filter.ts`), y no hace falta mirar la cabecera `Allow`. Tampoco había un fallo «abierto»: ninguna respuesta da por borrado lo que no se borró, y hoy la llamada ni se hace (D-155).
+- **Dónde:**
+  - `src/lib/ipp-reasons.ts`, `src/features/orders/resolution.ts` y `order-page.tsx`;
+  - `src/lib/api/pending-delete.ts` y `src/components/app/pending-delete-dialog.tsx`;
+  - tests: `ipp-reasons.test.ts`, `printer-rules.test.ts`, `resolution.test.ts` y `pending-delete.test.ts`.
+- **Por qué:** el dueño actúa según lo que lee en el panel. Un texto que llega de fuera no puede hablar con la voz de PrintGlider.
+- **Objetivo:** que el panel diga solo lo que dice el panel, y que lo que manda la impresora se vea como lo que es: su código.
+- **Alternativa descartada:**
+  - **no enseñar nunca un código desconocido:** la tienda lo busca tal cual en el manual de su impresora (D-146);
+  - **filtrar solo en el panel:** la autoridad es la API, que es quien guarda esos textos. Se pide al tech lead que los valide al recibirlos; el panel se defiende igual.
+- **Si cambia el requisito:**
+  - si la API valida esos textos, `printableCode` queda como segunda barrera;
+  - el mensaje libre de la impresora que se pide (`message`, D-155) se enseñará como cita suya, con largo máximo y sin caracteres de control, nunca dentro de una frase del panel.
+- **Concepto:** **la voz del panel es solo suya.** Lo que llega de fuera se enseña como dato.
+
 ## Pendientes
 
 | Tema | Quién decide | Dónde impacta |
@@ -404,5 +431,6 @@ Cómo arrancarlo: con el backend de Docker en marcha (`AGENTS.md` §4), `pnpm --
 | Marca del panel: logo, colores y plantilla de la pegatina del QR | Tech lead (negocio) | `globals.css`, `glyphs.tsx` (`BrandPlane`), `qr-sticker.tsx` (D-143, D-149, D-154) |
 | Rutas para borrar una ubicación y una impresora (`DELETE …/locations/:id`, `DELETE …/printers/:id`): qué pasa con sus impresoras, conectores y pedidos | Tech lead | API del admin, contrato, `pending-delete.ts` (D-151, D-155) |
 | Niveles de tóner, tinta y tambor, bandejas y papel cargado, mensaje y contadores de la impresora: `PrinterState` solo trae el estado y los avisos | Tech lead | `PROTOCOL.md`, contrato (`PrinterResponse`), conector, `src/features/printers/` (D-155) |
+| Validar al recibirlos los textos que manda el conector: cada motivo, una palabra clave de IPP con largo máximo; el `errorCode`, igual; el `message` que se pide, con tope y sin caracteres de control | Tech lead | `PROTOCOL.md`, `packages/edge-protocol`, API de los conectores (D-156) |
 | Ilustraciones del panel generadas con Meshy: si se usan y con qué cuenta | Fundador | `src/components/art/` (D-149) |
 | Impresoras sin IPP (puerto 9100, LPD, colas de Windows o CUPS): el contrato y el protocolo solo aceptan `ipp://` e `ipps://` (§8) | Tech lead | `PROTOCOL.md` §8, contrato (`ippUri`, `ProbeTarget`), conector (D-153) |

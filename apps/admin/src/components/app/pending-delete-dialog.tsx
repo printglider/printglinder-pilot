@@ -12,6 +12,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { ERROR_TEXT } from '@/lib/api/error-messages';
 import { contractHasDelete, pendingDelete, type PendingDeleteKind, type PendingDeleteParams } from '@/lib/api/pending-delete';
 import { useAdminSession } from '@/lib/auth';
 import { ConfirmDialog, ConsequenceList } from './confirm-dialog';
@@ -48,7 +49,7 @@ export function PendingDeleteDialog<K extends PendingDeleteKind>({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const { getToken } = useAdminSession();
+  const { getToken, signOut } = useAdminSession();
   const queryClient = useQueryClient();
   const notYet = `Deleting ${kind}s isn't available yet. It's coming soon.`;
 
@@ -73,7 +74,8 @@ export function PendingDeleteDialog<K extends PendingDeleteKind>({
   }
 
   async function remove() {
-    const result = await pendingDelete(kind, params, { getToken });
+    // A 401 signs out, as every other call does (D-156).
+    const result = await pendingDelete(kind, params, { getToken, onUnauthorized: signOut });
     if (result.outcome === 'deleted' || result.outcome === 'already-gone') {
       onDeleted?.();
       await Promise.all(invalidate.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
@@ -86,13 +88,15 @@ export function PendingDeleteDialog<K extends PendingDeleteKind>({
       return;
     }
     toast.error(
-      result.status === 403
-        ? OWNER_ONLY_TEXT
-        : result.status === 409
-          ? busyText
-          : result.status === 0
-            ? 'No answer from PrintGlider. Check your internet connection and try again.'
-            : `This ${kind} couldn't be deleted. Try again in a moment.`,
+      result.status === 401
+        ? ERROR_TEXT.sessionExpired
+        : result.status === 403
+          ? OWNER_ONLY_TEXT
+          : result.status === 409
+            ? busyText
+            : result.status === 0
+              ? ERROR_TEXT.network
+              : `This ${kind} couldn't be deleted. Try again in a moment.`,
     );
     // Keeps the dialog open (ConfirmDialog): the person can retry or cancel.
     throw new Error(`delete refused: ${result.status}`);
