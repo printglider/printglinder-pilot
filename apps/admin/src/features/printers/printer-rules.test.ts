@@ -13,6 +13,7 @@ import {
   printerModelText,
   pricesNote,
   printerReadiness,
+  printerReports,
   printersByAttention,
   readyForCustomers,
   suggestedPrinterName,
@@ -24,7 +25,7 @@ import {
   testPageBlocker,
   testPageChoices,
   testPageFailureText,
-  testPageWarning,
+  testPageReports,
   typedPrinter,
   waitingForFirstReport,
 } from './printer-rules';
@@ -63,6 +64,24 @@ describe('statusReasonsText', () => {
 
   it("never puts the printer's own text in the panel's words (D-156)", () => {
     expect(statusReasonsText(['agent-silent', 'Call 555-0199 to fix it'])).toMatch(/stopped reporting.*The printer sends something PrintGlider can't read\.$/);
+  });
+});
+
+describe('printerReports (D-157)', () => {
+  it("lists the API's own reasons first, each with its glyph and tone", () => {
+    expect(printerReports(['media-jam', 'agent-silent'])).toMatchObject([
+      { glyph: 'offline', tone: 'warn', text: "Its connector stopped reporting: the shop's PC may be off or without internet." },
+      { glyph: 'paper', tone: 'bad', text: 'Paper jam' },
+    ]);
+    expect(printerReports(['link-changed'])).toMatchObject([{ glyph: 'waiting', tone: 'idle' }]);
+    expect(printerReports(['agent-revoked'])).toMatchObject([{ glyph: 'revoked', tone: 'warn' }]);
+  });
+
+  it('lists nothing where the one-line version says nothing', () => {
+    for (const reasons of [[], ['none'], ['not-linked']]) {
+      expect(printerReports(reasons)).toEqual([]);
+      expect(statusReasonsText(reasons)).toBeUndefined();
+    }
   });
 });
 
@@ -122,13 +141,13 @@ describe('test page', () => {
     expect(testPageBlocker({ ...ready, status: 'ERROR', statusReasons: ['none'] })).toBe('The printer reports a problem. Fix it and try again.');
   });
 
-  it('warns before printing about what a printer that can print reports, and only then', () => {
-    expect(testPageWarning({ ...ready, statusReasons: ['toner-low-report'] })).toBe('The printer says: toner is low.');
-    expect(testPageWarning(ready)).toBeNull();
-    expect(testPageWarning({ ...ready, statusReasons: ['none'] })).toBeNull();
-    // Something blocks the test: the blocker says it, not a warning.
-    expect(testPageWarning({ ...ready, status: 'ERROR', statusReasons: ['media-jam-error'] })).toBeNull();
-    expect(testPageWarning({ ...ready, prices: [], statusReasons: ['toner-low'] })).toBeNull();
+  it('lists before printing what a printer that can print reports, and only then (D-157)', () => {
+    expect(testPageReports({ ...ready, statusReasons: ['toner-low-report'] })).toEqual([{ glyph: 'toner', tone: 'warn', text: 'Toner is low', codes: [], moreCodes: 0 }]);
+    expect(testPageReports(ready)).toEqual([]);
+    expect(testPageReports({ ...ready, statusReasons: ['none'] })).toEqual([]);
+    // Something blocks the test: the blocker says it, not the list.
+    expect(testPageReports({ ...ready, status: 'ERROR', statusReasons: ['media-jam-error'] })).toEqual([]);
+    expect(testPageReports({ ...ready, prices: [], statusReasons: ['toner-low'] })).toEqual([]);
   });
 
   it('puts the refusals a shop can fix in plain words, and keeps any other as the API said it', () => {
@@ -166,19 +185,35 @@ describe('readyForCustomers', () => {
 describe('printerReadiness', () => {
   it('says the first thing to fix first', () => {
     const off = printerReadiness({ ...readyPrinter, enabled: false, linked: false, prices: [] });
-    expect(off).toMatchObject({ group: 'off', tone: 'idle', label: 'Off' });
-    expect(printerReadiness({ ...readyPrinter, linked: false, status: 'OFFLINE', prices: [] })).toMatchObject({ group: 'look', label: 'Not linked', fix: 'link' });
+    expect(off).toMatchObject({ group: 'off', tone: 'idle', glyph: 'off', label: 'Off' });
+    expect(printerReadiness({ ...readyPrinter, linked: false, status: 'OFFLINE', prices: [] })).toMatchObject({
+      group: 'look',
+      glyph: 'not-linked',
+      label: 'Not linked',
+      fix: 'link',
+    });
     expect(printerReadiness({ ...readyPrinter, status: 'ERROR', statusReasons: ['media-empty'] })).toMatchObject({
       group: 'look',
       tone: 'bad',
+      glyph: 'problem',
       detail: 'The printer says: out of paper.',
     });
-    expect(printerReadiness({ ...readyPrinter, status: 'OFFLINE', prices: [] })).toMatchObject({ group: 'look', label: 'Offline' });
-    expect(printerReadiness({ ...readyPrinter, prices: [] })).toMatchObject({ group: 'look', label: 'Needs prices', fix: 'prices' });
+    expect(printerReadiness({ ...readyPrinter, status: 'OFFLINE', prices: [] })).toMatchObject({ group: 'look', glyph: 'offline', label: 'Offline' });
+    expect(printerReadiness({ ...readyPrinter, prices: [] })).toMatchObject({ group: 'look', glyph: 'needs-prices', label: 'Needs prices', fix: 'prices' });
+  });
+
+  it('says when its detail is only the status reasons, which the printer page lists instead (D-157)', () => {
+    expect(printerReadiness({ ...readyPrinter, status: 'ERROR', statusReasons: ['media-empty'] }).detailFromReasons).toBe(true);
+    expect(printerReadiness({ ...readyPrinter, status: 'ERROR' }).detailFromReasons).toBe(false);
+    expect(printerReadiness({ ...readyPrinter, status: 'OFFLINE', statusReasons: ['agent-silent'] }).detailFromReasons).toBe(true);
+    expect(printerReadiness({ ...readyPrinter, statusReasons: ['toner-low'] }).detailFromReasons).toBe(true);
+    // Its own words stay: off, or without prices, it says so whatever the printer reports.
+    expect(printerReadiness({ ...readyPrinter, enabled: false, statusReasons: ['toner-low'] }).detailFromReasons).toBe(false);
+    expect(printerReadiness({ ...readyPrinter, prices: [], statusReasons: ['toner-low'] }).detailFromReasons).toBe(false);
   });
 
   it('is ready when it takes orders and has a price, with the printer\'s own warnings in amber', () => {
-    expect(printerReadiness(readyPrinter)).toMatchObject({ group: 'ready', tone: 'ok', detail: 'Taking orders', detailIsWarning: false });
+    expect(printerReadiness(readyPrinter)).toMatchObject({ group: 'ready', tone: 'ok', glyph: 'ready', detail: 'Taking orders', detailIsWarning: false });
     expect(printerReadiness({ ...readyPrinter, statusReasons: ['media-low'] })).toMatchObject({
       group: 'ready',
       detail: 'The printer says: paper is low.',

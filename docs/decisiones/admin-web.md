@@ -167,7 +167,7 @@ Cómo arrancarlo: con el backend de Docker en marcha (`AGENTS.md` §4), `pnpm --
 - **Concepto:** **un dato, un sitio.** Si dos distintivos dicen lo mismo, el segundo no informa y esconde lo que de verdad falta.
 
 ### D-149 · Diseño del admin «Papel y tinta»: secciones planas, estado en una línea y un diálogo por cambio
-- **Estado:** Reemplazada por D-152 en el menú: Locations y Printers son ahora dos pestañas. Y por D-154 en la marca: el avión va sin cuadro y se dibuja en `BrandPlane`. Lo demás sigue igual.
+- **Estado:** Reemplazada por D-152 en el menú: Locations y Printers son ahora dos pestañas. Por D-154 en la marca: el avión va sin cuadro y se dibuja en `BrandPlane`. Y por D-157 en el estado de impresoras y conectores: un icono por significado en lugar del punto, que se queda para los registros. Lo demás sigue igual.
 - **Qué:**
   - **decisión del fundador (10 dic 2026):** se aplica al piloto la propuesta de diseño «Papel y tinta» (lienzo v2, sin cajas);
   - **sin tarjetas con contorno.** Cada pantalla es una hoja con secciones planas (`Section`): título, una línea y sus acciones a la derecha. Separan líneas finas (`DetailList`, tablas a todo el ancho). Solo lo que de verdad es papel lleva sombra (`paper-sheet`: la pegatina del QR y las hojas de precios). Se borran `card.tsx`, `alert.tsx`, `status-badges.tsx` y `step-section.tsx`;
@@ -359,7 +359,7 @@ Cómo arrancarlo: con el backend de Docker en marcha (`AGENTS.md` §4), `pnpm --
 - **Concepto:** **la marca, sin marco.** Un logo que se reconoce por su forma no necesita un recuadro que lo sostenga.
 
 ### D-155 · Borrar a la vista, y lo que dice la impresora, en la prueba y en el pedido
-- **Estado:** Afinada por D-156: lo que manda la impresora y el panel no conoce sale como código, y solo si lo parece; y borrar cierra la sesión con un 401. Lo demás sigue igual.
+- **Estado:** Afinada por D-156: lo que manda la impresora y el panel no conoce sale como código, y solo si lo parece; y borrar cierra la sesión con un 401. Y por D-157: en la prueba, lo que reporta la impresora sale en lista, con un icono por pieza. Lo demás sigue igual.
 - **Qué:**
   - **decisión del fundador (10 dic 2026):** borrar impresoras, ubicaciones y conectores con un botón a la vista, y usar los estados de la impresora en todo el panel;
   - **ubicaciones:** "Delete" en la cabecera de cada ubicación, primero y en gris, rojo al pasar el ratón, lejos de "Add printer". Sigue también al pie del formulario de editar. Pide escribir el nombre;
@@ -419,6 +419,48 @@ Cómo arrancarlo: con el backend de Docker en marcha (`AGENTS.md` §4), `pnpm --
   - si la API valida esos textos, `printableCode` queda como segunda barrera;
   - el mensaje libre de la impresora que se pide (`message`, D-155) se enseñará como cita suya, con largo máximo y sin caracteres de control, nunca dentro de una frase del panel.
 - **Concepto:** **la voz del panel es solo suya.** Lo que llega de fuera se enseña como dato.
+
+### D-157 · Un icono por significado: estados de impresoras y conectores, y lo que reporta la impresora, con un solo sistema
+- **Qué:**
+  - **decisión del fundador (11 dic 2026):** dibujar los estados y avisos de las impresoras, cada uno con su icono, con coherencia y buenas prácticas, y con el estilo y los iconos definidos una sola vez para reutilizarlos. El sistema está en el lienzo de diseño del piloto, en la hoja «Status and icons», y el código lo sigue uno a uno;
+  - **la fórmula:** el icono dice qué pasa o de qué pieza se trata; el color, cuánto urge (el tono de `lib/tone.ts`); la palabra, exactamente qué; y la línea de debajo, por qué o qué hacer. El color nunca va solo: siempre hay una palabra al lado;
+  - **el color de cada tono**, con contraste de 4,5:1 o más sobre blanco, como el texto: `ok` en `text-success`, `warn` en `text-warning-foreground`, `bad` en `text-destructive` e `idle` en `text-muted-foreground`;
+  - **iconos sueltos**, sin nada detrás (D-154): los de Lucide, el set del panel, a 16 px y con trazo 2;
+  - **un significado, un icono:**
+    - estados de una impresora: Off `power-off`, Not linked `unlink`, Has a problem `triangle-alert`, Offline `unplug`, Needs prices `tag`, Ready `check`;
+    - estados de un conector: Online `plug`, Offline `unplug`, Waiting to pair `hourglass`, Code expired `timer-off`, Revoked `ban`. Una ubicación sin conector lleva `minus`, la raya de una celda vacía;
+    - lo que reporta la impresora, un icono por pieza: papel `file` (sin papel, poco papel, atasco), tóner y tinta `droplet`, puertas y tapas `door-open`, bandejas `inbox`, en pausa `pause` y trabajo detenido `x`. Un código que el panel no conoce lleva `hash` y sale en monoespaciada (D-156); un texto que no parece código, `question-mark`;
+    - desconectado es siempre `unplug`, y esperar, siempre `hourglass`: en una impresora, en un conector y en los motivos de la API (`agent-silent`, `link-changed`);
+    - un estado lleva el icono del botón que lo causa: Unlink da Not linked, Revoke da Revoked y el botón de precios da Needs prices;
+  - **los puntos se quedan para los registros:** pedidos, pagos, intentos de impresión, la tienda y la búsqueda de impresoras. Avanzan por pasos y no hay nada que arreglar en un aparato;
+  - **la luz que late:** el latido del punto de «conectado ahora» pasa a la luz del dibujo del aparato (`live` en `PrinterGlyph` y `ConnectorGlyph`). Es un anillo de su color que crece y se apaga, en Overview, en la cabecera de la impresora y del conector, y en la lista de conectores. Las tablas de impresoras no laten, para que una lista larga no parpadee. Con movimiento reducido, el anillo no se mueve y queda oculto bajo la luz;
+  - **lo que reporta la impresora, en lista:**
+    - donde hay sitio (la página de la impresora y la prueba), cada motivo va en su línea, con su icono y su tono (`printerReports`). Primero van los de la API, que explican el estado, y después los de la impresora, el más urgente primero;
+    - la frase de una línea (`statusReasonsText`) se queda en las tablas y en Overview, y también pone primero lo más urgente;
+    - en la página de la impresora, la línea bajo el estado se omite cuando solo repetiría la lista (`detailFromReasons`);
+  - **en la prueba:** "It can print, but the printer reports:" y la lista (`testPageReports`, que sustituye a `testPageWarning`).
+- **Dónde:**
+  - `src/lib/glyph.ts` (los nombres), `src/components/app/status-icon.tsx` (`GLYPH_ICON`, `StatusIcon` y `StatusText`, que sale de `status-dot.tsx`), `src/lib/tone.ts` (`TONE_URGENCY`) y `src/lib/ipp-reasons.ts` (`printerReasonReports`);
+  - `src/features/printers/`: `printer-rules.ts` (`glyph`, `detailFromReasons`, `printerReports` y `testPageReports`), `printer-reports.tsx`, `printer-page.tsx`, `printers-page.tsx` y `test-page-dialog.tsx`;
+  - `src/features/connectors/`: `connector-rules.ts` (`glyph`), `connector-page.tsx`, `connectors-page.tsx` y `location-connector.tsx`;
+  - `src/features/locations/locations-page.tsx` y `src/features/attention/overview-page.tsx`;
+  - `src/components/art/glyphs.tsx` (`Led` y `live`) y `src/app/globals.css` (`--animate-led`);
+  - tests: `ipp-reasons.test.ts`, `printer-rules.test.ts` y `connector-rules.test.ts`.
+- **Por qué:**
+  - todos los estados eran el mismo punto, y el color solo separa cuatro tonos: Offline, Not linked y Needs prices eran el mismo punto ámbar;
+  - lo que reporta la impresora iba en una frase; con tres avisos, el dueño tenía que leerla entera para saber qué pieza mirar;
+  - sin un catálogo, cada pantalla elegiría su icono, y un mismo estado acabaría con dibujos distintos.
+- **Objetivo:** que el dueño sepa de un vistazo qué pasa y dónde mirar, igual en todas las pantallas, y que un estado nuevo se dibuje en un solo sitio.
+- **Alternativa descartada:**
+  - **iconos dentro de círculos o insignias de color:** el fundador no quiere nada encerrado (D-154);
+  - **iconos también en los registros:** un pedido o un pago no se arregla en un aparato; el punto y la palabra bastan;
+  - **el mismo tono para Offline en impresoras y conectores:** una impresora offline va en ámbar, porque puede ser ella, el PC o solo esperar; un conector offline va en rojo, porque deja sin pedidos a todas sus impresoras. El icono es el mismo y el tono dice cuánto urge en cada caso;
+  - **que también latan las tablas de impresoras:** con muchas filas, parpadearían.
+- **Si cambia el requisito:**
+  - un estado o una pieza nuevos llevan un nombre en `lib/glyph.ts`, su icono en `GLYPH_ICON` y su fila en la hoja del lienzo. Ninguna pantalla elige por su cuenta el icono de un estado;
+  - cuando lleguen los niveles de tóner, tinta y papel (pedidos al tech lead, D-155), usarán los mismos iconos por pieza (`toner`, `paper`, `tray`) y los mismos tonos;
+  - si se cambia de set de iconos, solo cambia `status-icon.tsx`.
+- **Concepto:** **un vistazo, un significado.** El icono dice dónde mirar, el color cuánto urge y la palabra qué pasa.
 
 ## Pendientes
 

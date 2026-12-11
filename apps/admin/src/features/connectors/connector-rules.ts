@@ -9,6 +9,7 @@ import {
 import type { ApiErrorCode } from '@/lib/api/client';
 import { commonErrorMessage, ERROR_TEXT, type ErrorText } from '@/lib/api/error-messages';
 import { formatAgo, formatTime } from '@/lib/format';
+import type { Glyph } from '@/lib/glyph';
 import type { Tone } from '@/lib/tone';
 
 /** A search can start when the connector is online now (D-132). STAFF sees the results but can't start one (D-115). */
@@ -41,7 +42,9 @@ export type ConnectorKind = 'online' | 'offline' | 'waiting' | 'expired' | 'revo
 export interface ConnectorState {
   readonly kind: ConnectorKind;
   readonly tone: Tone;
-  /** Connected right now: its dot pulses. */
+  /** What the state means, in one picture (D-157). */
+  readonly glyph: Glyph;
+  /** Connected right now: the light of its PC drawing beats (D-157). */
   readonly live: boolean;
   readonly label: string;
   readonly detail: string;
@@ -53,6 +56,7 @@ export interface ConnectorState {
 const CODE_EXPIRED: ConnectorState = {
   kind: 'expired',
   tone: 'idle',
+  glyph: 'expired',
   live: false,
   label: 'Code expired',
   detail: 'Get a new pairing code to finish.',
@@ -68,10 +72,11 @@ export function connectorState(agent: Pick<AgentResponse, 'status' | 'online' | 
   switch (agent.status) {
     case 'PAIRED':
       return agent.online
-        ? { kind: 'online', tone: 'ok', live: true, label: 'Online', detail: 'Sending orders to its printers.', next: 'find', phrase: 'is online' }
+        ? { kind: 'online', tone: 'ok', glyph: 'online', live: true, label: 'Online', detail: 'Sending orders to its printers.', next: 'find', phrase: 'is online' }
         : {
             kind: 'offline',
             tone: 'bad',
+            glyph: 'offline',
             live: false,
             label: 'Offline',
             detail: "The shop's PC is off or has no internet. Its printers take no orders.",
@@ -83,6 +88,7 @@ export function connectorState(agent: Pick<AgentResponse, 'status' | 'online' | 
         return {
           kind: 'waiting',
           tone: 'idle',
+          glyph: 'waiting',
           live: false,
           label: 'Waiting to pair',
           detail: "Paste its code in the connector on the shop's PC.",
@@ -94,7 +100,7 @@ export function connectorState(agent: Pick<AgentResponse, 'status' | 'online' | 
     case 'PAIRING_EXPIRED':
       return CODE_EXPIRED;
     case 'REVOKED':
-      return { kind: 'revoked', tone: 'idle', live: false, label: 'Revoked', detail: "It can't connect again.", next: 'open', phrase: 'is revoked' };
+      return { kind: 'revoked', tone: 'idle', glyph: 'revoked', live: false, label: 'Revoked', detail: "It can't connect again.", next: 'open', phrase: 'is revoked' };
   }
 }
 

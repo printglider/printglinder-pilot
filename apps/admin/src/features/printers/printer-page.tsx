@@ -13,7 +13,7 @@ import { PageSkeleton } from '@/components/app/loading';
 import { OwnerOnly } from '@/components/app/owner-only';
 import { PageHeader } from '@/components/app/page-header';
 import { Section } from '@/components/app/section';
-import { StatusDot, StatusText } from '@/components/app/status-dot';
+import { StatusIcon, StatusText } from '@/components/app/status-icon';
 import { PrinterGlyph, printerShape } from '@/components/art/glyphs';
 import { Button } from '@/components/ui/button';
 import {
@@ -33,7 +33,8 @@ import { LinkPrinterDialog, UnlinkPrinterDialog } from './link-printer-dialog';
 import { PriceSheets } from './price-sheets';
 import { PricesDialog } from './prices-dialog';
 import { PrinterPowerSwitch, usePrinterPower } from './printer-power';
-import { printerModelText, printerPathError, printerReadiness, pricesNote } from './printer-rules';
+import { PrinterReports } from './printer-reports';
+import { printerModelText, printerPathError, printerReadiness, printerReports, pricesNote } from './printer-rules';
 import { QrPreview, QrStickerDialog, ReissueQrDialog } from './qr-sticker';
 import { TestPageDialog } from './test-page-dialog';
 import { usePrinter } from './use-printers';
@@ -68,6 +69,7 @@ function PrinterView({ printer }: { printer: PrinterResponse }) {
   const [dialog, setDialog] = useState<PageDialog | null>(null);
   const power = usePrinterPower(printer, { onAddPrices: () => setDialog('prices') });
   const readiness = printerReadiness(printer);
+  const reports = printerReports(printer.statusReasons);
   const model = printerModelText(printer);
   const hasPrices = printer.prices.length > 0;
   // A dialog that closes clears only itself: reissuing opens the new sticker as its confirmation closes.
@@ -81,12 +83,12 @@ function PrinterView({ printer }: { printer: PrinterResponse }) {
         crumbs={
           <Breadcrumbs items={[{ href: printersPath(tenantId), label: 'Printers' }]} current={printer.name} />
         }
-        media={<PrinterGlyph tone={readiness.tone} shape={printerShape(printer.vendor)} size={64} />}
+        media={<PrinterGlyph tone={readiness.tone} shape={printerShape(printer.vendor)} size={64} live={readiness.group === 'ready'} />}
         title={printer.name}
         description={
           <span className="text-ink-soft flex flex-wrap items-center gap-x-3.5 gap-y-1">
             <strong className="text-foreground inline-flex items-center gap-2 font-semibold">
-              <StatusDot tone={readiness.tone} />
+              <StatusIcon glyph={readiness.glyph} tone={readiness.tone} />
               {readiness.label}
             </strong>
             {where ? <span>{where}</span> : null}
@@ -175,8 +177,16 @@ function PrinterView({ printer }: { printer: PrinterResponse }) {
         <Section title="Details" className="flex-[1_1_380px]">
           <DetailList>
             <DetailItem term="Status">
-              <span className="grid gap-1">
-                <StatusText tone={readiness.tone} label={readiness.label} detail={readiness.detail} detailIsWarning={readiness.detailIsWarning} />
+              <span className="grid gap-1.5">
+                <StatusText
+                  tone={readiness.tone}
+                  glyph={readiness.glyph}
+                  label={readiness.label}
+                  // The reasons are listed one per line under it: the one-line version would say them twice.
+                  detail={readiness.detailFromReasons ? undefined : readiness.detail}
+                  detailIsWarning={readiness.detailIsWarning}
+                />
+                <PrinterReports reports={reports} className="text-[13px]" />
                 {printer.statusChangedAt ? (
                   <span className="text-muted-foreground text-[13px]">Last change: {formatWhen(printer.statusChangedAt, now)}</span>
                 ) : null}

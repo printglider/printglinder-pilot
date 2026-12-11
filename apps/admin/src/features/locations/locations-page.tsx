@@ -8,7 +8,7 @@ import { ErrorAlert } from '@/components/app/error-alert';
 import { PageSkeleton } from '@/components/app/loading';
 import { OwnerOnly } from '@/components/app/owner-only';
 import { PageHeader } from '@/components/app/page-header';
-import { StatusText } from '@/components/app/status-dot';
+import { StatusText } from '@/components/app/status-icon';
 import { PrinterGlyph, printerShape } from '@/components/art/glyphs';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -215,7 +215,7 @@ function LocationSection({
                     </div>
                   </TableCell>
                   <TableCell className="whitespace-normal">
-                    <StatusText tone={readiness.tone} label={readiness.label} detail={readiness.detail} detailIsWarning={readiness.detailIsWarning} />
+                    <StatusText tone={readiness.tone} glyph={readiness.glyph} label={readiness.label} detail={readiness.detail} detailIsWarning={readiness.detailIsWarning} />
                   </TableCell>
                 </TableRow>
               );

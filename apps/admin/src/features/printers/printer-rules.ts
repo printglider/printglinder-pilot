@@ -3,7 +3,8 @@ import { COLOR_MODES, PAPER_SIZES, type ColorMode, type PaperSize } from '@selfp
 import type { ApiErrorCode } from '@/lib/api/client';
 import { commonErrorMessage, ERROR_TEXT, type ErrorText } from '@/lib/api/error-messages';
 import { formatCents } from '@/lib/format';
-import { printerSays } from '@/lib/ipp-reasons';
+import type { Glyph } from '@/lib/glyph';
+import { printerReasonReports, printerSays, type PrinterReport } from '@/lib/ipp-reasons';
 import { VENDOR_LABEL } from '@/lib/labels';
 import type { Tone } from '@/lib/tone';
 
@@ -31,10 +32,14 @@ export type PrinterGroup = 'ready' | 'look' | 'off';
 export interface PrinterReadiness {
   readonly group: PrinterGroup;
   readonly tone: Tone;
+  /** What the state means, in one picture (D-157). */
+  readonly glyph: Glyph;
   readonly label: string;
   readonly detail: string;
   /** The detail is a warning from the printer itself (paper low, toner low): shown in amber. */
   readonly detailIsWarning: boolean;
+  /** The detail is the status reasons in one line: where they are listed one per line (printerReports), it is left out. */
+  readonly detailFromReasons: boolean;
   /** What fixes it from the panel, if one thing does. */
   readonly fix: 'prices' | 'link' | null;
   /** Short words for a sentence about it: "Lobby is off", "Back office needs prices". */
@@ -48,15 +53,17 @@ export interface PrinterReadiness {
 export function printerReadiness(printer: Readable): PrinterReadiness {
   const reasons = statusReasonsText(printer.statusReasons);
   if (!printer.enabled) {
-    return { group: 'off', tone: 'idle', label: 'Off', detail: "Customers can't order from it.", detailIsWarning: false, fix: null, phrase: 'is off' };
+    return { group: 'off', tone: 'idle', glyph: 'off', label: 'Off', detail: "Customers can't order from it.", detailIsWarning: false, detailFromReasons: false, fix: null, phrase: 'is off' };
   }
   if (!printer.linked) {
     return {
       group: 'look',
       tone: 'warn',
+      glyph: 'not-linked',
       label: 'Not linked',
       detail: "Link it to a printer on your shop's network.",
       detailIsWarning: false,
+      detailFromReasons: false,
       fix: 'link',
       phrase: "isn't linked",
     };
@@ -65,9 +72,11 @@ export function printerReadiness(printer: Readable): PrinterReadiness {
     return {
       group: 'look',
       tone: 'bad',
+      glyph: 'problem',
       label: 'Has a problem',
       detail: reasons ?? 'The printer reports a problem.',
       detailIsWarning: false,
+      detailFromReasons: reasons !== undefined,
       fix: null,
       phrase: 'has a problem',
     };
@@ -76,11 +85,13 @@ export function printerReadiness(printer: Readable): PrinterReadiness {
     return {
       group: 'look',
       tone: 'warn',
+      glyph: 'offline',
       label: 'Offline',
       // Without reasons it can be the printer or the PC: the API adds agent-silent only to printers that were not
       // offline already (D-092), and a printer linked a moment ago has no report yet (D-134).
       detail: reasons ?? "Its connector can't reach it. Check that the shop's PC and the printer are on, on the same network.",
       detailIsWarning: false,
+      detailFromReasons: reasons !== undefined,
       fix: null,
       phrase: 'is offline',
     };
@@ -89,14 +100,26 @@ export function printerReadiness(printer: Readable): PrinterReadiness {
     return {
       group: 'look',
       tone: 'warn',
+      glyph: 'needs-prices',
       label: 'Needs prices',
       detail: "Customers can't order until it has prices.",
       detailIsWarning: false,
+      detailFromReasons: false,
       fix: 'prices',
       phrase: 'needs prices',
     };
   }
-  return { group: 'ready', tone: 'ok', label: 'Ready', detail: reasons ?? 'Taking orders', detailIsWarning: reasons !== undefined, fix: null, phrase: 'is ready' };
+  return {
+    group: 'ready',
+    tone: 'ok',
+    glyph: 'ready',
+    label: 'Ready',
+    detail: reasons ?? 'Taking orders',
+    detailIsWarning: reasons !== undefined,
+    detailFromReasons: reasons !== undefined,
+    fix: null,
+    phrase: 'is ready',
+  };
 }
 
 /**
@@ -272,36 +295,54 @@ export function waitingForFirstReport(printer: Pick<PrinterResponse, 'linked' | 
   return now - Date.parse(printer.statusChangedAt ?? printer.createdAt) < FIRST_REPORT_MS;
 }
 
+type ApiReason = Pick<PrinterReport, 'text' | 'glyph' | 'tone'>;
+
 /**
- * Reasons the API sets itself, not the printer, in plain words. Null: nothing to add, the page already says it.
- * not-linked (D-131), link-changed (D-134), agent-silent (D-092) and agent-revoked (D-118).
+ * Reasons the API sets itself, not the printer, in plain words, with their glyph and tone (D-157). Null: nothing to
+ * add, the page already says it. not-linked (D-131), link-changed (D-134), agent-silent (D-092) and agent-revoked
+ * (D-118).
  */
-const API_STATUS_REASON_TEXT: Readonly<Record<string, string | null>> = {
+const API_STATUS_REASON: Readonly<Record<string, ApiReason | null>> = {
   'not-linked': null,
-  'link-changed': 'Its device just changed: it shows Offline until its connector reports it, in a minute or so.',
-  'agent-silent': "Its connector stopped reporting: the shop's PC may be off or without internet.",
-  'agent-revoked': 'Its connector was revoked: link it again from another connector.',
+  'link-changed': { text: 'Its device just changed: it shows Offline until its connector reports it, in a minute or so.', glyph: 'waiting', tone: 'idle' },
+  'agent-silent': { text: "Its connector stopped reporting: the shop's PC may be off or without internet.", glyph: 'offline', tone: 'warn' },
+  'agent-revoked': { text: 'Its connector was revoked: link it again from another connector.', glyph: 'revoked', tone: 'warn' },
 };
 
 /**
- * The status reasons under the printer's name. The API's own reasons in plain words; the rest are the printer's IPP
- * printer-state-reasons (media-empty, toner-low…), in plain words when they are common (lib/ipp-reasons.ts).
- * "none" is IPP for no reason at all.
+ * A printer's status reasons, split: the API's own, in its words, and the printer's IPP printer-state-reasons
+ * (media-empty, toner-low…), which lib/ipp-reasons.ts says in plain words. "none" is IPP for no reason at all.
  */
-export function statusReasonsText(reasons: readonly string[]): string | undefined {
-  const texts: string[] = [];
+function splitReasons(reasons: readonly string[]): { api: ApiReason[]; reported: string[] } {
+  const api: ApiReason[] = [];
   const reported: string[] = [];
   for (const reason of reasons) {
     if (reason === 'none') continue;
-    if (Object.hasOwn(API_STATUS_REASON_TEXT, reason)) {
-      const text = API_STATUS_REASON_TEXT[reason];
-      if (text) texts.push(text);
+    if (Object.hasOwn(API_STATUS_REASON, reason)) {
+      const entry = API_STATUS_REASON[reason];
+      if (entry) api.push(entry);
     } else {
       reported.push(reason);
     }
   }
+  return { api, reported };
+}
+
+/** The status reasons in one or two sentences, under the printer's state where there is room for a line only. */
+export function statusReasonsText(reasons: readonly string[]): string | undefined {
+  const { api, reported } = splitReasons(reasons);
+  const texts = api.map((reason) => reason.text);
   if (reported.length > 0) texts.push(printerSays(reported));
   return texts.length > 0 ? texts.join(' ') : undefined;
+}
+
+/**
+ * The same reasons, one line each, where there is room for a list (D-157): the API's own first, since they explain the
+ * state, then what the printer says, the most urgent first.
+ */
+export function printerReports(reasons: readonly string[]): PrinterReport[] {
+  const { api, reported } = splitReasons(reasons);
+  return [...api.map((reason): PrinterReport => ({ ...reason, codes: [], moreCodes: 0 })), ...printerReasonReports(reported)];
 }
 
 /**
@@ -377,12 +418,12 @@ export function testPageBlocker(printer: Pick<PrinterResponse, 'linked' | 'enabl
 }
 
 /**
- * What a printer that can print still reports (toner low, paper low), said before a test page (D-155): it may
- * explain a pale page or one that never comes out. Null when there is nothing, or when something blocks the test.
+ * What a printer that can print still reports (toner low, paper low), listed before a test page (D-155, D-157): it
+ * may explain a pale page or one that never comes out. Empty when there is nothing, or when something blocks the test.
  */
-export function testPageWarning(printer: Pick<PrinterResponse, 'linked' | 'enabled' | 'status' | 'statusReasons' | 'prices'>): string | null {
-  if (testPageBlocker(printer) !== null) return null;
-  return statusReasonsText(printer.statusReasons) ?? null;
+export function testPageReports(printer: Pick<PrinterResponse, 'linked' | 'enabled' | 'status' | 'statusReasons' | 'prices'>): PrinterReport[] {
+  if (testPageBlocker(printer) !== null) return [];
+  return printerReports(printer.statusReasons);
 }
 
 /** What the test page says when the API refuses a step: the refusals a shop can fix in plain words, any other as is. */

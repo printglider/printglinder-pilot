@@ -38,7 +38,7 @@ SaaS de autoservicio de impresión. Piloto en Florida (USA); MVP a mediados de f
 apps/
   api/              NestJS 12. Módulos en src/modules/<nombre>/{application,infrastructure,http}; agents = gateway del conector; payments = pagos; sweeps = barridos periódicos; admin = API del panel de la tienda
   checkout/         (por crear) Next.js: lo que ve el cliente. Público, sin cuenta. Vercel.
-  admin/            Next.js: panel de las tiendas (el de la plataforma, más adelante). Con login. Vercel. D-135 a D-146 y D-149 a D-156
+  admin/            Next.js: panel de las tiendas (el de la plataforma, más adelante). Con login. Vercel. D-135 a D-146 y D-149 a D-157
   edge-connector/   (por definir) El programa de la tienda que imprime por IPP (D-002, D-079). Hoy está en un repo aparte del vibe coder: falta decidir si se queda allí o viene aquí, y confirmar el lenguaje (Go según D-002). Ver Pendientes de proyecto.md.
   doc-worker/       Revisa y sanea los archivos subidos (qpdf, pdf-lib, poppler). Sin compilar: type stripping.
 packages/

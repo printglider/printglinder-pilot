@@ -112,15 +112,15 @@ describe('connectorState', () => {
   const earlier = '2026-12-10T14:50:00Z';
 
   it('online connectors pulse and offer to find printers', () => {
-    expect(connectorState({ status: 'PAIRED', online: true, pairingExpiresAt: null }, NOW)).toMatchObject({ tone: 'ok', live: true, next: 'find' });
-    expect(connectorState({ status: 'PAIRED', online: false, pairingExpiresAt: null }, NOW)).toMatchObject({ tone: 'bad', label: 'Offline', next: 'open' });
+    expect(connectorState({ status: 'PAIRED', online: true, pairingExpiresAt: null }, NOW)).toMatchObject({ tone: 'ok', glyph: 'online', live: true, next: 'find' });
+    expect(connectorState({ status: 'PAIRED', online: false, pairingExpiresAt: null }, NOW)).toMatchObject({ tone: 'bad', glyph: 'offline', label: 'Offline', next: 'open' });
   });
 
   it('a waiting code reads as expired once its time is up, before the sweep renames it', () => {
-    expect(connectorState({ status: 'WAITING_FOR_PAIRING', online: false, pairingExpiresAt: later }, NOW)).toMatchObject({ label: 'Waiting to pair', next: 'code' });
-    expect(connectorState({ status: 'WAITING_FOR_PAIRING', online: false, pairingExpiresAt: earlier }, NOW)).toMatchObject({ label: 'Code expired', next: 'code' });
+    expect(connectorState({ status: 'WAITING_FOR_PAIRING', online: false, pairingExpiresAt: later }, NOW)).toMatchObject({ glyph: 'waiting', label: 'Waiting to pair', next: 'code' });
+    expect(connectorState({ status: 'WAITING_FOR_PAIRING', online: false, pairingExpiresAt: earlier }, NOW)).toMatchObject({ glyph: 'expired', label: 'Code expired', next: 'code' });
     expect(connectorState({ status: 'PAIRING_EXPIRED', online: false, pairingExpiresAt: earlier }, NOW)).toMatchObject({ label: 'Code expired' });
-    expect(connectorState({ status: 'REVOKED', online: false, pairingExpiresAt: null }, NOW)).toMatchObject({ label: 'Revoked', next: 'open' });
+    expect(connectorState({ status: 'REVOKED', online: false, pairingExpiresAt: null }, NOW)).toMatchObject({ glyph: 'revoked', label: 'Revoked', next: 'open' });
   });
 
   it('sums them up for the menu, without the revoked ones', () => {

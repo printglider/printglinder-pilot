@@ -158,9 +158,10 @@
   }
 }
 
-/* Small motion that says something: a live connection, a sheet feeding, a code flipping in. */
+/* Small motion that says something: a live connection (a dot's ring, a device's light), a sheet feeding, a code flipping in. */
 @theme {
   --animate-live: live 2.4s ease-out infinite;
+  --animate-led: led 2.4s ease-out infinite;
   --animate-pop: pop 0.18s ease-out;
   --animate-fill: fill 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
   --animate-draw: draw 0.5s 0.1s ease-out both;
@@ -175,6 +176,11 @@
     0% { box-shadow: 0 0 0 0 rgb(20 135 78 / 0.45); }
     70% { box-shadow: 0 0 0 7px rgb(20 135 78 / 0); }
     100% { box-shadow: 0 0 0 0 rgb(20 135 78 / 0); }
+  }
+  /* The ring of a device's light (components/art/glyphs.tsx): the same beat as the dot's, drawn in SVG. */
+  @keyframes led {
+    from { opacity: 0.6; transform: scale(1); }
+    to { opacity: 0; transform: scale(2.8); }
   }
   @keyframes pop {
     from { opacity: 0; transform: translateY(6px) scale(0.98); }

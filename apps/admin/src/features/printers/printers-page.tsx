@@ -8,7 +8,7 @@ import { ErrorAlert } from '@/components/app/error-alert';
 import { PageSkeleton } from '@/components/app/loading';
 import { OwnerOnly } from '@/components/app/owner-only';
 import { PageHeader } from '@/components/app/page-header';
-import { StatusText } from '@/components/app/status-dot';
+import { StatusText } from '@/components/app/status-icon';
 import { PrinterGlyph, printerShape } from '@/components/art/glyphs';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -272,7 +272,7 @@ function PrinterRow({ printer, showLocation }: { printer: PrinterResponse; showL
         </TableCell>
       ) : null}
       <TableCell className="whitespace-normal">
-        <StatusText tone={readiness.tone} label={readiness.label} detail={readiness.detail} detailIsWarning={readiness.detailIsWarning} />
+        <StatusText tone={readiness.tone} glyph={readiness.glyph} label={readiness.label} detail={readiness.detail} detailIsWarning={readiness.detailIsWarning} />
       </TableCell>
       <TableCell>
         <div className="grid min-w-0 justify-items-start gap-0.5">

@@ -10,7 +10,7 @@ import { ErrorAlert, ErrorLine } from '@/components/app/error-alert';
 import { PageSkeleton } from '@/components/app/loading';
 import { PageHeader } from '@/components/app/page-header';
 import { Section } from '@/components/app/section';
-import { StatusDot } from '@/components/app/status-dot';
+import { StatusIcon } from '@/components/app/status-icon';
 import { ConnectorGlyph } from '@/components/art/glyphs';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -78,12 +78,12 @@ function ConnectorView({ agent }: { agent: AgentResponse }) {
     <>
       <PageHeader
         crumbs={<Breadcrumbs items={[{ href: connectorsPath(tenantId), label: 'Connectors' }]} current={agent.name} />}
-        media={<ConnectorGlyph tone={state.tone} size={64} />}
+        media={<ConnectorGlyph tone={state.tone} size={64} live={state.live} />}
         title={agent.name}
         description={
           <span className="text-ink-soft flex flex-wrap items-center gap-x-3.5 gap-y-1">
             <strong className="text-foreground inline-flex items-center gap-2 font-semibold">
-              <StatusDot tone={state.tone} live={state.live} />
+              <StatusIcon glyph={state.glyph} tone={state.tone} />
               {state.label}
             </strong>
             <span>{connectorDetail(agent, now)}</span>
@@ -195,7 +195,7 @@ function ItsPrinters({ agent }: { agent: AgentResponse }) {
             return (
               <li key={ref.id} className="border-hairline flex min-h-12 items-center justify-between gap-3 border-b">
                 <span className="flex min-w-0 items-center gap-2.5">
-                  {readiness ? <StatusDot tone={readiness.tone} /> : null}
+                  {readiness ? <StatusIcon glyph={readiness.glyph} tone={readiness.tone} /> : null}
                   <Link href={printerPath(tenantId, ref.id)} className="hover:text-primary truncate font-semibold">
                     {ref.name}
                   </Link>

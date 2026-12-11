@@ -12,7 +12,8 @@ import { COLOR_MODE_LABEL, PAPER_SIZE_LABEL } from '@/lib/labels';
 import { cn } from '@/lib/utils';
 import { useShop } from '../shops/shop-context';
 import type { PrinterPower } from './printer-power';
-import { printerReadiness, priceOf, testPageBlocker, testPageChoices, testPageWarning, type TestPageChoice } from './printer-rules';
+import { PrinterReports } from './printer-reports';
+import { printerReadiness, priceOf, testPageBlocker, testPageChoices, testPageReports, type TestPageChoice } from './printer-rules';
 import { runTestPage, TEST_PAGE_STEPS, type TestPageOutcome } from './test-page';
 
 const choiceKey = (choice: TestPageChoice) => `${choice.paperSize}/${choice.colorMode}`;
@@ -68,7 +69,7 @@ function TestPageBody({
   const [outcome, setOutcome] = useState<TestPageOutcome | null>(null);
   const choice = choices.find((c) => choiceKey(c) === picked) ?? choices[0];
   const blocker = testPageBlocker(printer);
-  const warning = testPageWarning(printer);
+  const reports = testPageReports(printer);
 
   if (!printer.enabled) {
     return (
@@ -104,7 +105,12 @@ function TestPageBody({
         <fieldset className="grid content-start gap-2" disabled={running || blocker !== null}>
           <legend className="mb-2 text-[13px] font-semibold">Paper and color</legend>
           {blocker ? <p className="text-warning-foreground text-sm">{blocker}</p> : null}
-          {warning ? <p className="text-warning-foreground text-sm">{warning}</p> : null}
+          {reports.length > 0 ? (
+            <div className="grid gap-1.5 text-sm">
+              <p className="text-warning-foreground">It can print, but the printer reports:</p>
+              <PrinterReports reports={reports} />
+            </div>
+          ) : null}
           {choices.map((c) => {
             const selected = choice !== undefined && choiceKey(c) === choiceKey(choice);
             const cents = priceOf(printer.prices, c.paperSize, c.colorMode);

@@ -11,6 +11,7 @@ import { OrderCode } from '@/components/app/order-code';
 import { PageHeader } from '@/components/app/page-header';
 import { Section } from '@/components/app/section';
 import { StatusDot } from '@/components/app/status-dot';
+import { StatusIcon } from '@/components/app/status-icon';
 import { PrinterGlyph, printerShape } from '@/components/art/glyphs';
 import { EmptyCheck } from '@/components/art/scenes';
 import { Button } from '@/components/ui/button';
@@ -303,13 +304,13 @@ function PrintersNow() {
             const readiness = printerReadiness(printer);
             return (
               <li key={printer.id} className="border-hairline first:border-border flex min-h-16 items-center gap-3.5 border-t py-2">
-                <PrinterGlyph tone={readiness.tone} shape={printerShape(printer.vendor)} />
+                <PrinterGlyph tone={readiness.tone} shape={printerShape(printer.vendor)} live={readiness.group === 'ready'} />
                 <div className="grid min-w-0 flex-1">
                   <Link href={printerPath(tenantId, printer.id)} className="hover:text-primary truncate font-semibold hover:underline">
                     {printer.name}
                   </Link>
                   <span className="text-ink-soft flex flex-wrap items-center gap-x-2 text-[13px]">
-                    <StatusDot tone={readiness.tone} live={readiness.group === 'ready'} />
+                    <StatusIcon glyph={readiness.glyph} tone={readiness.tone} />
                     {readiness.label}
                     {readiness.detailIsWarning ? <span className="text-warning-foreground">{readiness.detail}</span> : null}
                   </span>

@@ -5,7 +5,7 @@ import { PlugIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import { OwnerOnly } from '@/components/app/owner-only';
-import { StatusDot } from '@/components/app/status-dot';
+import { StatusIcon } from '@/components/app/status-icon';
 import { Button } from '@/components/ui/button';
 import { connectorPath } from '@/lib/routes';
 import { useShop } from '../shops/shop-context';
@@ -44,12 +44,12 @@ export function LocationConnector({
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         {connector && state ? (
           <Link href={connectorPath(tenantId, connector.id)} className="text-ink-soft hover:text-primary inline-flex items-center gap-2 text-sm font-medium">
-            <StatusDot tone={state.tone} live={state.live} />
+            <StatusIcon glyph={state.glyph} tone={state.tone} />
             {connector.name} {state.phrase}
           </Link>
         ) : (
           <span className="text-muted-foreground inline-flex items-center gap-2 text-sm font-medium">
-            <StatusDot tone="idle" />
+            <StatusIcon glyph="none" tone="idle" />
             No connector here yet
           </span>
         )}

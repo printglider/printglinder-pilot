@@ -43,8 +43,36 @@ export function printerShape(vendor: PrinterResponse['vendor']): PrinterShape {
   return vendor === 'OTHER' ? 'desktop' : 'mfp';
 }
 
-export function PrinterGlyph({ tone, shape = 'mfp', size = 40, ghost = false }: { tone: Tone; shape?: PrinterShape; size?: number; ghost?: boolean }) {
+/**
+ * A device's light (D-157). Where the page shows the device as it is right now (`live`), a working light beats: a
+ * ring of its colour grows and fades, as the dot of a live connection did. Tables keep it still, so a long list
+ * doesn't flicker; with reduced motion the ring doesn't move and hides under the light.
+ */
+function Led({ cx, cy, color, beat }: { cx: number; cy: number; color: string; beat: boolean }) {
+  return (
+    <>
+      {beat ? <circle cx={cx} cy={cy} r="1.7" fill={color} className="animate-led origin-center transform-fill" /> : null}
+      <circle cx={cx} cy={cy} r="1.7" fill={color} />
+    </>
+  );
+}
+
+export function PrinterGlyph({
+  tone,
+  shape = 'mfp',
+  size = 40,
+  ghost = false,
+  live = false,
+}: {
+  tone: Tone;
+  shape?: PrinterShape;
+  size?: number;
+  ghost?: boolean;
+  /** Shown as it is right now: a working light beats. */
+  live?: boolean;
+}) {
   const led = ghost ? '#c9d2da' : LED_COLOR[tone];
+  const beat = live && !ghost && tone === 'ok';
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden className={cn('shrink-0', ghost && 'opacity-55')}>
       <ellipse cx="24" cy="44.5" rx="19" ry="2.4" fill="#0b1723" opacity=".08" />
@@ -58,7 +86,7 @@ export function PrinterGlyph({ tone, shape = 'mfp', size = 40, ghost = false }: 
           <rect x="10" y="35" width="15" height="2.6" rx="1" fill="#b9c4cd" />
           <rect x="29" y="33" width="9" height="5" rx="1" fill="#0d2339" />
           <rect x="30.5" y="34.5" width="6" height="2" rx=".5" fill="#16bbbc" />
-          <circle cx="40" cy="39" r="1.7" fill={led} />
+          <Led cx={40} cy={39} color={led} beat={beat} />
         </>
       ) : (
         <>
@@ -67,7 +95,7 @@ export function PrinterGlyph({ tone, shape = 'mfp', size = 40, ghost = false }: 
           <path d="M15 9.5h18v7H15z" fill="#ffffff" />
           <path d="M13.5 16h21l2.5 3.5h-26z" fill="#9aa6b2" />
           <rect x="9" y="33.5" width="30" height="2" rx="1" fill="#b9c4cd" />
-          <circle cx="38" cy="27" r="1.7" fill={led} />
+          <Led cx={38} cy={27} color={led} beat={beat} />
         </>
       )}
     </svg>
@@ -75,7 +103,16 @@ export function PrinterGlyph({ tone, shape = 'mfp', size = 40, ghost = false }: 
 }
 
 /** The shop PC that runs the connector, with its light and cable. */
-export function ConnectorGlyph({ tone, size = 40 }: { tone: Tone; size?: number }) {
+export function ConnectorGlyph({
+  tone,
+  size = 40,
+  live = false,
+}: {
+  tone: Tone;
+  size?: number;
+  /** Connected right now, where the page shows it live: its light beats. */
+  live?: boolean;
+}) {
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden className="shrink-0">
       <ellipse cx="24" cy="42.5" rx="17" ry="2.4" fill="#0b1723" opacity=".08" />
@@ -84,7 +121,7 @@ export function ConnectorGlyph({ tone, size = 40 }: { tone: Tone; size?: number 
       <rect x="11" y="29" width="5" height="2.4" rx="1" fill="#55626f" />
       <rect x="18" y="29" width="5" height="2.4" rx="1" fill="#55626f" />
       <path d="M27 27.5h10M27 30.5h10M27 33.5h10" stroke="#3e4a56" strokeWidth="1.2" />
-      <circle cx="13" cy="35" r="1.7" fill={LED_COLOR[tone]} />
+      <Led cx={13} cy={35} color={LED_COLOR[tone]} beat={live && tone === 'ok'} />
       <path d="M42 30c3 0 4 2 4 5v4" stroke="#8995a1" strokeWidth="1.6" fill="none" strokeLinecap="round" />
     </svg>
   );

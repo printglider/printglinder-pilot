@@ -10,7 +10,7 @@ import { PageSkeleton } from '@/components/app/loading';
 import { OwnerOnly } from '@/components/app/owner-only';
 import { PageHeader } from '@/components/app/page-header';
 import { Section } from '@/components/app/section';
-import { StatusText } from '@/components/app/status-dot';
+import { StatusText } from '@/components/app/status-icon';
 import { ConnectorGlyph } from '@/components/art/glyphs';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -102,7 +102,7 @@ export function ConnectorsPage() {
                   <TableRow key={agent.id}>
                     <TableCell>
                       <div className="flex min-w-0 items-center gap-3">
-                        <ConnectorGlyph tone={state.tone} />
+                        <ConnectorGlyph tone={state.tone} live={state.live} />
                         <div className="grid min-w-0">
                           <Link href={connectorPath(tenantId, agent.id)} className="hover:text-primary truncate font-semibold">
                             {agent.name}
@@ -112,7 +112,7 @@ export function ConnectorsPage() {
                       </div>
                     </TableCell>
                     <TableCell className="whitespace-normal">
-                      <StatusText tone={state.tone} live={state.live} label={state.label} detail={connectorDetail(agent, now)} />
+                      <StatusText tone={state.tone} glyph={state.glyph} label={state.label} detail={connectorDetail(agent, now)} />
                     </TableCell>
                     <TableCell className="tabular-nums">{agent.status === 'PAIRED' ? agent.printers.length : '—'}</TableCell>
                     <TableCell className="font-mono text-[13px]">{agent.agentVersion ?? '—'}</TableCell>
